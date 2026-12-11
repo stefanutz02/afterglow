@@ -1,0 +1,25 @@
+# secrete
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+
+# date generate (clipuri, randări) - stau în /srv/afterglow/data pe server
+data/
+projects/
+*.mp4
+*.mov
+*.wav
+!docs/**/*.mp4
+
+.DS_Store
