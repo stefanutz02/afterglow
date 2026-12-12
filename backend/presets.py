@@ -45,6 +45,7 @@ class StyleSpec(BaseModel):
     # efecte: doar pe drop-uri, cel mult 1 din 5 cadre, primul cadru curat
     fx: list[Effect] = []
     fx_intensity: float = Field(1.0, ge=0.2, le=1.5)
+    fx_drop_only: bool = True  # nu: și pe câte o tăietură la 8 beat-uri după drop (tot max. 1 din 5 cadre)
 
     # culoare
     grade: Grade = "natural"

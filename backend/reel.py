@@ -291,8 +291,9 @@ def _hits(c: dict, k: float) -> str:
     return out
 
 
-def ffmpeg_args(p: dict, prepared: dict, base: Path, ass: Path, out: Path, audio: Path | None = None) -> list[str]:
-    """Execută planul. Fără `audio`: sunetul ancorei, normalizat; cu `audio`: un fișier gata mixat (recap)."""
+def ffmpeg_args(p: dict, prepared: dict, base: Path, ass: Path, out: Path, audio: Path | None = None, draft: bool = False) -> list[str]:
+    """Execută planul. Fără `audio`: sunetul ancorei, normalizat; cu `audio`: un fișier gata mixat (recap).
+    `draft`: previzualizarea rapidă, 360×640, codare ultrarapidă."""
     import editor
 
     spec = p.get("spec") or {}
@@ -358,7 +359,8 @@ def ffmpeg_args(p: dict, prepared: dict, base: Path, ass: Path, out: Path, audio
     else:
         args += ["-ss", f"{p['audio_start']:.3f}", "-t", f"{p['duration']:.3f}", "-i", str(base / prepared[p["anchor"]]["video"])]
     grade = editor.grade_chain({**spec, "grade": p.get("grade") or spec.get("grade") or "natural"})
-    filters.append(f"[cat]{grade},ass=filename='{ass}':fontsdir='{editor.FONTS_DIR}',format=yuv420p[v]")
+    small = f",scale={W // 2}:{H // 2}" if draft else ""
+    filters.append(f"[cat]{grade},ass=filename='{ass}':fontsdir='{editor.FONTS_DIR}'{small},format=yuv420p[v]")
     fade_out = max(0.0, p["duration"] - 0.6)  # muzica merge până la capăt, doar se stinge în ultimele 0,6 s
     if audio:
         filters.append(f"[{n_in}:a]atrim=duration={p['duration']:.3f},asetpts=PTS-STARTPTS,aresample=48000[a]")
@@ -369,6 +371,6 @@ def ffmpeg_args(p: dict, prepared: dict, base: Path, ass: Path, out: Path, audio
         )
     return args + [
         "-filter_complex", ";".join(filters), "-map", "[v]", "-map", "[a]",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-r", str(FPS),
-        "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-t", f"{p['duration']:.3f}", str(out),
+        "-c:v", "libx264", "-preset", "ultrafast" if draft else "veryfast", "-crf", "26" if draft else "21", "-r", str(FPS),
+        "-c:a", "aac", "-b:a", "128k" if draft else "192k", "-movflags", "+faststart", "-t", f"{p['duration']:.3f}", str(out),
     ]

@@ -474,7 +474,14 @@ def build(spec: presets.StyleSpec, content: Content, g: dict, moments: list[dict
 
     # efecte doar pe drop-urile reale, max. 1 din 5 cadre, primul cadru curat
     fx_budget = max(1, len(shot_cuts) // 5)
-    for c in [c for c in cuts[1:] if c.get("peak") and c["kind"] == "shot"][:fx_budget]:
+    fx_cuts = [c for c in cuts[1:] if c.get("peak") and c["kind"] == "shot"]
+    if not spec.fx_drop_only:  # și pe câte o tăietură la 8 beat-uri după drop
+        last = first_peak
+        for c in cuts[1:]:
+            if c["kind"] == "shot" and not c.get("peak") and c["beat"] - last >= 8:
+                fx_cuts.append(c)
+                last = c["beat"]
+    for c in fx_cuts[:fx_budget]:
         c["fx"] = [x for x in spec.fx if x != "freeze"][:2] + (["freeze"] if "freeze" in spec.fx else [])
 
     # expunerea: fiecare bucată spre luminozitatea mediană, înainte de look (ca tăieturile să nu „sară”)
@@ -537,16 +544,21 @@ def build(spec: presets.StyleSpec, content: Content, g: dict, moments: list[dict
     }
 
 
-def make_edit(style: dict, project: dict, lang: str, moments: list[dict], audio: dict, prepared: dict, base: Path) -> dict:
-    """`style`: {preset: „auto” sau id, overrides: {...}, brief} (plus câmpurile vechi din v0.13, traduse în overrides)."""
+def make_edit(style: dict, project: dict, lang: str, moments: list[dict], audio: dict, prepared: dict, base: Path,
+              content: Content | None = None) -> dict:
+    """`style`: {preset: „auto” sau id, overrides: {...}, brief} (plus câmpurile vechi din v0.13, traduse în overrides).
+    `content`: conținutul deja ales de Gemini (previzualizarea rapidă îl refolosește, fără un nou apel)."""
     style = style or {}
     choice = style.get("preset") or "auto"
     overrides = {**presets.from_legacy(style), **(style.get("overrides") or {})}
     brief = style.get("brief") or ""
     fixed = presets.resolve(choice, overrides) if choice in presets.PRESETS else None
 
-    content, source, error = None, "gemini", ""
-    if vision.has_key():
+    source, error = "gemini", ""
+    if content is not None:
+        if fixed is None:  # „AI alege”: presetul ales data trecută
+            fixed = presets.resolve(content.preset, overrides)
+    elif vision.has_key():
         g0 = grid(audio, prepared, True if fixed is None else fixed.card)
         try:
             content = ask_gemini(choice, fixed, brief, project, lang, g0, moments, prepared, base)
@@ -565,3 +577,16 @@ def make_edit(style: dict, project: dict, lang: str, moments: list[dict], audio:
     if error:
         plan["error"] = error
     return plan
+
+
+def trim(plan: dict, seconds: float) -> dict:
+    """Primele `seconds` secunde din plan (previzualizarea rapidă): fără final, textele tăiate la fereastră."""
+    p = {**plan, "duration": seconds, "card": None}
+    cuts = []
+    for c in plan["cuts"]:
+        if c["at"] >= seconds - 0.05:
+            break
+        cuts.append({**c, "duration": round(min(c["duration"], seconds - c["at"]), 3)})
+    p["cuts"] = cuts
+    p["texts"] = [{**t, "end": min(t["end"], seconds)} for t in plan["texts"] if t["start"] < seconds - 0.3]
+    return p

@@ -48,12 +48,14 @@ def sheet(video: Path, out: Path, every: float = 0.5) -> None:
 
 
 def preview(video: Path, out: Path) -> None:
-    """6 s, 360×640, fără sunet, în buclă pe card: sub 400 KB."""
+    """6 s, 360×640, fără sunet, în buclă pe card: sub 400 KB, plus coperta .jpg."""
     for crf in (30, 33, 36):
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-t", "6", "-i", str(video), "-an", "-vf", "scale=360:640", "-c:v", "libx264",
                         "-preset", "slow", "-crf", str(crf), "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out)], check=True)
         if out.stat().st_size < 400_000:
-            return
+            break
+    # coperta cardului, până se încarcă video-ul
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "1.2", "-i", str(out), "-frames:v", "1", "-q:v", "5", str(out.with_suffix(".jpg"))], check=True)
 
 
 def main() -> None:

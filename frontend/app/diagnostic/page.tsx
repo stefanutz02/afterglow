@@ -6,13 +6,14 @@ import { motion } from "motion/react";
 import { useLang, Rich } from "@/lib/i18n";
 import {
   API_URL, ApiError, createProject, deleteClip, deleteProject, fileUrl, getAnalysis, getDiagnostics, getHealth, getProject, processAndWait, projectFile,
-  getStatus, reedit, DEFAULT_STYLE, startProcessing, TAG_LABELS, uploadClip, type AudioClip, type FrameVision, type Moment, type Recap, type Reel, type Diagnostics, type PreparedClip, type ProjectInput, type ServerClip, type Status,
+  getStatus, reedit, quickPreview, PRESET_IDS, DEFAULT_STYLE, startProcessing, TAG_LABELS, uploadClip, type AudioClip, type FrameVision, type Moment, type Recap, type Reel, type Diagnostics, type PreparedClip, type ProjectInput, type ServerClip, type Status,
 } from "@/lib/api";
 import { Stagger, Item } from "@/components/Stagger";
 import { compressClip } from "@/lib/compress";
 import { EnergyCurve } from "@/components/EnergyCurve";
+import { PRESET_SPECS } from "@/lib/presets";
 
-const TESTS = ["health", "f1create", "f1get", "f1invalid", "f1missing", "f3empty", "f2txt", "f2corrupt", "f2compress", "f2upload", "f2thumb", "f3early", "f3run", "f3files", "f4audio", "f5vision", "f6moments", "f7reel", "f7edit", "f8recap", "f7redo", "f2delete", "cleanup"] as const;
+const TESTS = ["health", "f1create", "f1get", "f1invalid", "f1missing", "f3empty", "f2txt", "f2corrupt", "f2compress", "f2upload", "f2thumb", "f3early", "f3run", "f3files", "f4audio", "f5vision", "f6moments", "f7reel", "f7edit", "f8recap", "f7presets", "f7preview", "f7redo", "f2delete", "cleanup"] as const;
 type TestId = (typeof TESTS)[number];
 type TestState = { status: "pending" | "running" | "ok" | "fail"; ms?: number; detail?: string };
 
@@ -196,6 +197,37 @@ export default function DiagnosticPage() {
         if (new Set(ids).size !== ids.length) throw new Error("un moment apare de două ori");
         const fx = e.cuts.flatMap((c) => c.fx);
         return `${e.source} · preset ${e.preset}${e.choice === "auto" ? " (ales de AI)" : ""} · ${e.cuts.length} cadre · ${100 - Math.round((100 * special) / Math.max(1, cuts.length))}% tăieturi seci · ${e.texts.map((x) => `„${x.text}”`).join(", ") || "fără text"} · ${fx.length ? fx.join(", ") : "fără efecte"}`;
+      },
+      // galeria: presetele din frontend (lib/presets.ts) sunt aceleași ca pe server, iar fiecare are previzualizarea ei, sub 400 KB
+      f7presets: async () => {
+        const server = (await (await fetch(`${API_URL}/api/editor`)).json()).presets as { id: string; spec: Record<string, unknown> }[];
+        const ids = server.map((p) => p.id);
+        if (ids.join() !== PRESET_IDS.join()) throw new Error(`server: ${ids.join(", ")}`);
+        for (const p of server) {
+          const local = PRESET_SPECS[p.id as keyof typeof PRESET_SPECS] as Record<string, unknown>;
+          const diff = Object.keys(p.spec).filter((k) => !["id", "name", "desc", "tags"].includes(k) && JSON.stringify(p.spec[k]) !== JSON.stringify(local[k]));
+          if (diff.length) throw new Error(`${p.id}: lib/presets.ts e vechi (${diff.join(", ")})`);
+        }
+        let total = 0;
+        for (const id of ids) {
+          const r = await fetch(`/presets/${id}.mp4`, { cache: "no-store" });
+          const size = (await r.blob()).size;
+          if (!r.ok || size > 400_000) throw new Error(`${id}.mp4: HTTP ${r.status}, ${Math.round(size / 1000)} KB`);
+          total += size;
+        }
+        return `${ids.length} preseturi la zi · previzualizări ${Math.round(total / 1000)} KB în total`;
+      },
+      // „Previzualizare rapidă”: primele 6 s la 360p, cu override-uri din „Personalizează”, fără să schimbe editul salvat
+      f7preview: async () => {
+        const before = (await getAnalysis(need(ctx.id))).edit?.version;
+        const p = await quickPreview(need(ctx.id), { ...DEFAULT_STYLE, preset: "velocity", overrides: { grade: "natural", texts: ["Test 123"], fx_drop_only: false } });
+        if (p.preset !== "velocity" || p.spec.grade !== "natural") throw new Error(`preset ${p.preset}, look ${p.spec.grade}`);
+        if (p.texts[0] !== "Test 123") throw new Error(`textul „${p.texts[0]}”`);
+        if (p.seconds > 20) throw new Error(`${p.seconds} s, peste 20 s`);
+        const res = await fetch(projectFile(need(ctx.id), p.file), { method: "HEAD" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if ((await getAnalysis(need(ctx.id))).edit?.version !== before) throw new Error("previzualizarea a schimbat editul salvat");
+        return `${p.preset_name} · ${p.cuts} cadre · „${p.texts[0]}” · ${p.seconds} s${p.reused_content ? " · conținut refolosit" : ""}`;
       },
       // „Editează din nou”: alt preset, aceeași analiză; presetul, look-ul și fontul cerute trebuie să ajungă în plan și în video
       f7redo: async () => {

@@ -8,18 +8,18 @@ Uneltele de clipuri existente aleg momentele după ce se *vorbește*. La un conc
 
 Făcut de [Era Innovations](https://erainnovations.ro) la Hackstage.ai 2026.
 
-**Versiunea curentă: 0.15.0** · istoricul complet în `CHANGELOG.md`.
+**Versiunea curentă: 0.16.0** · istoricul complet în `CHANGELOG.md`.
 
-## Screenshot-uri (v0.15.0)
+## Screenshot-uri (v0.16.0)
 
 | Prima pagină | Eveniment + upload |
 |---|---|
-| ![Prima pagină](screenshots/v0.15.0/00-landing.png) | ![Eveniment](screenshots/v0.15.0/01-eveniment.png) |
+| ![Prima pagină](screenshots/v0.16.0/00-landing.png) | ![Eveniment](screenshots/v0.16.0/01-eveniment.png) |
 | **Procesare live** | **Rezultat** |
-| ![Procesare](screenshots/v0.15.0/02-procesare.png) | ![Rezultat](screenshots/v0.15.0/03-rezultat.png) |
+| ![Procesare](screenshots/v0.16.0/02-procesare.png) | ![Rezultat](screenshots/v0.16.0/03-rezultat.png) |
 | **Kit de postare** | **Pe telefon** |
-| ![Kit](screenshots/v0.15.0/04-kit.png) | ![Mobil](screenshots/v0.15.0/05-mobil-rezultat.png) |
-| ![Diagnostic](screenshots/v0.15.0/06-diagnostic.png) | |
+| ![Kit](screenshots/v0.16.0/04-kit.png) | ![Mobil](screenshots/v0.16.0/05-mobil-rezultat.png) |
+| ![Diagnostic](screenshots/v0.16.0/06-diagnostic.png) | |
 
 ## Structura
 
@@ -84,6 +84,7 @@ Pentru frontend-ul local legat de API-ul local: `NEXT_PUBLIC_API_URL=http://loca
 | `GET /api/projects/{id}/status` | statusul pentru polling: pas, progres, eroare, timp |
 | `GET /api/projects/{id}/analysis` | rezultatele (`project.json`): fișiere preprocesate, analiza audio (BPM, beat-uri, curba de energie, drop-uri, clipul ancoră), scorurile Gemini pe cadre, momentele alese (hype score, interval pe beat, motiv), timpi |
 | `GET /api/projects/{id}/files/{cale}` | fișiere generate din `work/` și `out/` (ex. `out/reel.mp4`, `out/recap.mp4`); `?download=1` pentru descărcare |
+| `POST /api/projects/{id}/preview` | „Previzualizare rapidă”: primele 6 s la 360p cu stilul din formular (refolosește ordinea și textele de la ultimul edit, deci 2–3 s), fără să schimbe proiectul; fișierul e `out/preview.mp4` |
 | `POST /api/projects/{id}/edit` | „Editează din nou”: primește un `edit_style` nou (alt preset, alte overrides) și reface doar editul, reel-ul și recap-ul (analiza clipurilor rămâne) |
 | `GET /api/editor` | preseturile (cu tot `StyleSpec`-ul lor), look-urile și fonturile |
 | `GET /api/diagnostics` | server, unelte, totaluri, limite, ce chei sunt setate (fără valori) |
@@ -94,7 +95,9 @@ Baza de date e SQLite, un singur fișier: `DATA_DIR/afterglow.db` (pe server `/s
 
 Prompturile pentru Gemini sunt în `backend/prompts/` (se pot edita fără restart): `vision.md` (cadre, F5), `editor.md` (editorul AI), `voiceover.md` (scriptul recap-ului, F8), `captions.md` (texte, F9).
 
-**Editorul: stilul îl decide codul, prin preset; Gemini decide doar conținutul.** Cele 6 preseturi sunt în `backend/presets.py`: Mainstage (intro lent → drop, cald), Warehouse (4/4 sec, alb-negru, strobe pe drop), Sunset (relaxat, pastel, POV), Velocity (rapid, speed ramp, punch-in pe drop), Cinematic (cadre lungi, carton negru cu text), POV (ca filmat de un fan, caption sus). Fiecare preset e un `StyleSpec` (ritm în beat-uri, tranziții și cât de des, mișcare și viteză, efecte, look, grain, font, text, final). Gemini (`backend/editor.py`, `prompts/editor.md`) vede 3 cadre din fiecare moment și alege doar ordinea (cadru larg → oameni → vârful pe drop → final), ce cadre să evite, momentul de pe drop și textele; la „AI alege” alege și presetul, cu o propoziție de ce. Codul construiește planul pe beat cu reguli fixe anti-„AI slop”: cel puțin 75% tăieturi seci (fără tranziții xfade), whip ca mișcare de cameră cu motion blur, efecte doar pe drop și pe cel mult 1 din 5 cadre, primul cadru curat, fiecare moment o singură dată (momentele aproape identice se detectează și ele), expunerea potrivită între tăieturi, look-uri temperate (saturație max. 1,12), zoom sub-pixel cu `perspective` (fără jitter), text sobru care intră și iese pe beat, fără clișee (filtrate și în cod). `edit_style` = `{preset: "auto" | id, overrides: {...câmpuri StyleSpec}, brief}`; câmpurile vechi din v0.13 se traduc automat. Comparația preseturilor pe proiectul demo: `python backend/scripts/render_previews.py <id> <folder> --sheets`. Modelul se alege cu `GEMINI_MODEL` (implicit `gemini-3.5-flash-lite`).
+**Editorul: stilul îl decide codul, prin preset; Gemini decide doar conținutul.** Cele 6 preseturi sunt în `backend/presets.py`: Mainstage (intro lent → drop, cald), Warehouse (4/4 sec, alb-negru, strobe pe drop), Sunset (relaxat, pastel, POV), Velocity (rapid, speed ramp, punch-in pe drop), Cinematic (cadre lungi, carton negru cu text), POV (ca filmat de un fan, caption sus). Fiecare preset e un `StyleSpec` (ritm în beat-uri, tranziții și cât de des, mișcare și viteză, efecte, look, grain, font, text, final). Gemini (`backend/editor.py`, `prompts/editor.md`) vede 3 cadre din fiecare moment și alege doar ordinea (cadru larg → oameni → vârful pe drop → final), ce cadre să evite, momentul de pe drop și textele; la „AI alege” alege și presetul, cu o propoziție de ce. Codul construiește planul pe beat cu reguli fixe anti-„AI slop”: cel puțin 75% tăieturi seci (fără tranziții xfade), whip ca mișcare de cameră cu motion blur, efecte doar pe drop și pe cel mult 1 din 5 cadre, primul cadru curat, fiecare moment o singură dată (momentele aproape identice se detectează și ele), expunerea potrivită între tăieturi, look-uri temperate (saturație max. 1,12), zoom sub-pixel cu `perspective` (fără jitter), text sobru care intră și iese pe beat, fără clișee (filtrate și în cod). `edit_style` = `{preset: "auto" | id, overrides: {...câmpuri StyleSpec}, brief}`; câmpurile vechi din v0.13 se traduc automat. Comparația preseturilor pe proiectul demo: `python backend/scripts/render_previews.py <id> <folder> --sheets`.
+
+**Galeria și „Personalizează”** (`frontend/components/EditStyle.tsx`): fiecare preset are o previzualizare reală de 6 s (360×640, sub 400 KB, randată cu pipeline-ul nostru pe proiectul demo) care pornește la hover sau la atingere. Le regenerezi cu `python backend/scripts/render_previews.py <id> <folder> --previews frontend/public/presets` (scrie `.mp4` + coperta `.jpg`). „Personalizează” deschide tot `StyleSpec`-ul presetului, pe grupe (ritm, tranziții, mișcare și viteză, efecte, culoare, text, final); ce schimbi devine `overrides`. Textele goale le scrie AI-ul; descrierea liberă alege doar conținutul. „Salvează ca Presetul meu” ține setările în browser (localStorage) și le pune primul în galerie; proiectul își păstrează oricum stilul. Valorile preseturilor din frontend sunt în `frontend/lib/presets.ts`, generat din `backend/presets.py`; `/diagnostic/` verifică dacă sunt la zi. Modelul se alege cu `GEMINI_MODEL` (implicit `gemini-3.5-flash-lite`).
 
 Recap-ul (F8) e același montaj ca hype reel-ul, cu voice over: Gemini scrie scriptul, vocea vine din edge-tts (`TTS_PROVIDER=edge`, implicit, gratuit) sau ElevenLabs (`TTS_PROVIDER=elevenlabs` + `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID_RO`, `ELEVENLABS_VOICE_ID_EN`; dacă ElevenLabs pică, se folosește edge-tts). Vocile edge se pot schimba cu `EDGE_VOICE_RO` / `EDGE_VOICE_EN`. Subtitrările au timpii din faster-whisper (`WHISPER_MODEL`, implicit `small` pe ≥ 6 nuclee, altfel `base`). Replicile generate se țin în cache, deci o reprocesare nu mai consumă credite ElevenLabs.
 

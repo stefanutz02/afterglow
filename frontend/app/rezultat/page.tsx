@@ -185,7 +185,12 @@ function RedoPanel({ projectId, edit, initial, onDone }: { projectId: string; ed
       </div>
       {open && (
         <div className="mt-7">
-          <EditStyleForm value={style} onChange={setStyle} />
+          <EditStyleForm
+            value={style}
+            onChange={setStyle}
+            projectId={projectId}
+            currentTexts={{ texts: edit.texts.map((x) => x.text), endLine: edit.card?.line ?? "" }}
+          />
           <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center">
             <button type="button" className="btn btn-primary" onClick={redo} disabled={!!busy}>
               {busy ?? t.style.redo} {!busy && <span className="arrow">→</span>}

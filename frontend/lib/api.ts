@@ -1,3 +1,4 @@
+import type { StyleSpec } from "@/lib/presets";
 // Clientul pentru backend-ul de pe Contabo. Local: NEXT_PUBLIC_API_URL=http://localhost:8710 în .env.local.
 export const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://api-afterglow.erainnovations.ro";
 
@@ -16,12 +17,9 @@ export const PRESET_NAMES: Record<PresetId, string> = {
 export const GRADE_IDS = ["golden", "cold_mono", "pastel", "punchy", "teal_orange", "natural"] as const;
 export const FONT_IDS = ["bricolage", "anton", "bebas", "montserrat", "archivo", "space", "playfair", "caveat", "inter"] as const;
 
-/** Ce schimbă organizatorul peste preset (un StyleSpec parțial). */
-export type StyleOverrides = Partial<{
-  grade: (typeof GRADE_IDS)[number];
-  font: (typeof FONT_IDS)[number];
-  [key: string]: unknown;
-}>;
+/** Ce schimbă organizatorul peste preset: un StyleSpec parțial (câmpurile din backend/presets.py). */
+type Mutable<T> = { -readonly [K in keyof T]: T[K] extends readonly (infer U)[] ? U[] : T[K] extends readonly [infer A, infer B] ? [A, B] : T[K] };
+export type StyleOverrides = Partial<Mutable<StyleSpec>>;
 
 /** Stilul editului: presetul (sau „auto”: îl alege Gemini), ce se schimbă peste el și descrierea liberă (doar pentru conținut). */
 export type EditStyle = { preset: "auto" | PresetId; overrides: StyleOverrides; brief: string };
@@ -285,6 +283,22 @@ export type Analysis = {
 
 export const startProcessing = (id: string) => request<Status>(`/projects/${id}/process`, { method: "POST" });
 /** „Editează din nou”: salvează stilul; serverul reface doar editul AI, reel-ul și recap-ul. */
+export type QuickPreview = {
+  file: string;
+  seconds: number;
+  reused_content: boolean;
+  preset: PresetId;
+  preset_name: string;
+  concept: string;
+  source: string;
+  texts: string[];
+  end_line: string;
+  cuts: number;
+  spec: Record<string, unknown>;
+};
+/** „Previzualizare rapidă”: primele 6 s la 360p, cu stilul din formular; proiectul nu se schimbă. */
+export const quickPreview = (id: string, style: EditStyle) => request<QuickPreview>(`/projects/${id}/preview`, { method: "POST", body: JSON.stringify(style) });
+
 export const reedit = (id: string, style: EditStyle) => request<Status>(`/projects/${id}/edit`, { method: "POST", body: JSON.stringify(style) });
 export const getStatus = (id: string) => request<Status>(`/projects/${id}/status`);
 export const getAnalysis = (id: string) => request<Analysis>(`/projects/${id}/analysis`);

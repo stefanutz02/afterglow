@@ -26,7 +26,7 @@ import presets
 
 load_dotenv(find_dotenv())
 
-VERSION = "0.15.0"
+VERSION = "0.16.0"
 STARTED = time.time()
 
 MAX_CLIPS = 10
@@ -328,6 +328,31 @@ def reedit(project_id: str, style: EditStyle) -> Status:
         conn.execute("UPDATE projects SET edit_style = ?, updated_at = ? WHERE id = ?", (style.model_dump_json(), now(), project_id))
     pipeline.start(project_id, pipeline.REEDIT)
     return project_status(project_id)
+
+
+class Preview(BaseModel):
+    file: str
+    seconds: float
+    reused_content: bool
+    preset: str
+    preset_name: str
+    concept: str
+    source: str
+    texts: list[str]
+    end_line: str
+    cuts: int
+    spec: dict
+
+
+@app.post("/api/projects/{project_id}/preview")
+def quick_preview(project_id: str, style: EditStyle) -> Preview:
+    """„Previzualizare rapidă”: primele 6 s la 360p, cu stilul din formular, fără să schimbe proiectul."""
+    with db.connect() as conn:
+        load_project(conn, project_id)
+    try:
+        return Preview(**pipeline.quick_preview(project_id, style.model_dump()))
+    except pipeline.StepError as e:
+        raise HTTPException(422, str(e))
 
 
 @app.get("/api/editor")

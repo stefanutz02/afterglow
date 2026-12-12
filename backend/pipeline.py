@@ -489,6 +489,46 @@ def render_recap(project_id: str, results: dict) -> None:
     progress.set(1, f"{len(words)}", force=True)
 
 
+PREVIEW_SECONDS = 6.0
+_preview_lock = threading.Lock()
+
+
+def quick_preview(project_id: str, style: dict) -> dict:
+    """„Previzualizare rapidă”: primele 6 s, 360p, cu stilul cerut. Refolosește conținutul ales de Gemini la ultimul edit
+    (ordinea, textele) dacă descrierea nu s-a schimbat, ca să iasă în câteva secunde; altfel îl întreabă din nou."""
+    started = time.time()
+    results = read_results(project_id)
+    if "moments" not in results:
+        raise StepError("Proiectul nu e analizat încă.")
+    base = project_dir(project_id)
+    with db.connect() as conn:
+        project = dict(conn.execute("SELECT name, artist, date, city, tickets, language, theme FROM projects WHERE id = ?", (project_id,)).fetchone())
+    lang = "en" if project["language"] == "en" else "ro"
+    last = results.get("edit") or {}
+    content = None
+    if last.get("content") and (last.get("style") or {}).get("brief", "") == (style.get("brief") or ""):
+        content = editor.Content(**last["content"])
+    plan = editor.make_edit(style, project, lang, results["moments"]["items"], results["audio"], results["preprocess"]["clips"], base, content=content)
+    p = editor.trim(plan, PREVIEW_SECONDS)
+    out = base / "out" / "preview.mp4"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    ass = base / "work" / "preview.ass"
+    with _preview_lock:
+        reel.write_ass(ass, p, "", project["name"])
+        try:
+            subprocess.run(["ffmpeg", "-v", "error", "-y", *reel.ffmpeg_args(p, results["preprocess"]["clips"], base, ass, out, draft=True)],
+                           check=True, capture_output=True, timeout=120)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
+            print(f"preview {project_id}: {(getattr(e, 'stderr', b'') or b'')[-600:]!r}", flush=True)
+            raise StepError("Nu am putut face previzualizarea.") from e
+    return {
+        "file": "out/preview.mp4", "seconds": round(time.time() - started, 2), "reused_content": content is not None,
+        "preset": plan["preset"], "preset_name": plan["preset_name"], "concept": plan["concept"], "source": plan["source"],
+        "texts": [t["text"] for t in plan["texts"]], "end_line": (plan.get("card") or {}).get("line", ""),
+        "cuts": len(p["cuts"]), "spec": plan["spec"],
+    }
+
+
 STEPS = [("preprocess", preprocess), ("audio", analyze_audio), ("vision", analyze_frames), ("moments", pick_moments), ("edit", make_edit), ("reel", render_reel), ("recap", render_recap)]
 REEDIT = {"edit", "reel", "recap"}  # „Editează din nou”: fără să reanalizăm clipurile
 
