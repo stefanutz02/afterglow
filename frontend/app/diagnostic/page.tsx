@@ -185,13 +185,22 @@ export default function DiagnosticPage() {
         if (keyOn && e.source !== "gemini") throw new Error(e.error || "cheia e setată, dar editul nu e de la Gemini");
         const late = e.texts.find((x) => x.end > e.duration + 0.05 || x.start >= x.end);
         if (late) throw new Error(`textul „${late.text}” e în afara clipului`);
+        // regulile anti-slop, verificate pe plan
+        const cuts = e.cuts.slice(1);
+        const special = cuts.filter((c) => c.transition !== "cut" && c.transition !== "none").length;
+        if (cuts.length && special > Math.floor(cuts.length / 4)) throw new Error(`${special} tranziții speciale din ${cuts.length}: sub 75% tăieturi seci`);
+        if (e.cuts[0]?.fx.length) throw new Error("primul cadru are efecte");
+        const offPeak = e.cuts.find((c) => c.fx.length && !c.peak);
+        if (offPeak) throw new Error(`efecte în afara drop-ului, la ${offPeak.at} s`);
+        const ids = e.cuts.filter((c) => c.kind !== "plate").map((c) => c.moment);
+        if (new Set(ids).size !== ids.length) throw new Error("un moment apare de două ori");
         const fx = e.cuts.flatMap((c) => c.fx);
-        return `${e.source} · ${e.cuts.length} cadre · ${e.texts.length} texte · look ${e.grade} · font ${e.font} · ${fx.length ? fx.join(", ") : "fără efecte"}`;
+        return `${e.source} · preset ${e.preset}${e.choice === "auto" ? " (ales de AI)" : ""} · ${e.cuts.length} cadre · ${100 - Math.round((100 * special) / Math.max(1, cuts.length))}% tăieturi seci · ${e.texts.map((x) => `„${x.text}”`).join(", ") || "fără text"} · ${fx.length ? fx.join(", ") : "fără efecte"}`;
       },
-      // „Editează din nou”: alt stil, aceeași analiză; look-ul și fontul cerute trebuie să ajungă în video
+      // „Editează din nou”: alt preset, aceeași analiză; presetul, look-ul și fontul cerute trebuie să ajungă în plan și în video
       f7redo: async () => {
         const before = (await getAnalysis(need(ctx.id))).edit?.version ?? 0;
-        let s = await reedit(need(ctx.id), { ...DEFAULT_STYLE, brief: "Lent și elegant, alb-negru.", grade: "mono", font: "bebas", text: ["fade"] });
+        let s = await reedit(need(ctx.id), { ...DEFAULT_STYLE, preset: "cinematic", overrides: { grade: "cold_mono", font: "bebas" } });
         while (s.status === "queued" || s.status === "processing") {
           await new Promise((r) => setTimeout(r, 1000));
           s = await getStatus(need(ctx.id));
@@ -200,10 +209,9 @@ export default function DiagnosticPage() {
         const a = await getAnalysis(need(ctx.id));
         const e = a.edit!;
         if (e.version !== before + 1) throw new Error(`versiunea ${e.version}, trebuia ${before + 1}`);
-        if (e.grade !== "mono" || e.font !== "bebas") throw new Error(`look ${e.grade}, font ${e.font}`);
-        if (e.texts.some((x) => x.animation !== "fade")) throw new Error("o animație de text nepermisă");
+        if (e.preset !== "cinematic" || e.grade !== "cold_mono" || e.font !== "bebas") throw new Error(`preset ${e.preset}, look ${e.grade}, font ${e.font}`);
         if (Math.abs(a.reel!.real_duration - e.duration) > 0.15 || !a.recap) throw new Error("reel-ul sau recap-ul nu s-au refăcut");
-        return `v${e.version} · mono + Bebas · ${e.cuts.length} cadre · ${e.source} · ${a.reel!.seconds + (a.recap?.seconds ?? 0)} s randare`;
+        return `v${e.version} · Cinematic + alb-negru + Bebas · ${e.cuts.length} cadre · ${e.source} · ${a.reel!.seconds + (a.recap?.seconds ?? 0)} s randare`;
       },
       // recap-ul: același montaj, cu voce; subtitrările vin din whisper, pe aceeași durată ca reel-ul
       f8recap: async () => {

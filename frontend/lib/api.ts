@@ -7,30 +7,25 @@ export const THEMES = ["atmosfera", "nostalgie", "anunt"] as const;
 export const MAX_CLIP_MB = 500;
 
 /** Vocabularul editorului AI (identic cu backend/editor.py). „cut”, „static”, „normal” sunt mereu permise. */
-export const STYLE_OPTIONS = {
-  grades: ["afterglow", "neon", "cinematic", "film", "mono", "clean"],
-  fonts: ["bricolage", "anton", "bebas", "montserrat", "archivo", "space", "playfair", "caveat"],
-  lists: {
-    transitions: ["whip", "zoom", "flash", "fade_black", "blur", "slide", "circle", "pixelize", "dissolve"],
-    motions: ["zoom_pulse", "push_in", "pull_out", "punch_in"],
-    fx: ["flash", "shake", "rgb_split", "glitch"],
-    speeds: ["slow", "fast"],
-    text: ["pop", "typewriter", "slide_up", "fade", "word_by_word", "zoom_out", "glitch"],
-  },
-} as const;
-
-/** Cum vrea organizatorul editul. Listele goale = editorul AI poate folosi orice. */
-export type EditStyle = {
-  brief: string;
-  grade: "auto" | (typeof STYLE_OPTIONS.grades)[number];
-  font: "auto" | (typeof STYLE_OPTIONS.fonts)[number];
-  transitions: string[];
-  motions: string[];
-  fx: string[];
-  speeds: string[];
-  text: string[];
+// aceleași ca în backend/presets.py și backend/editor.py
+export const PRESET_IDS = ["mainstage", "warehouse", "sunset", "velocity", "cinematic", "pov"] as const;
+export type PresetId = (typeof PRESET_IDS)[number];
+export const PRESET_NAMES: Record<PresetId, string> = {
+  mainstage: "Mainstage", warehouse: "Warehouse", sunset: "Sunset", velocity: "Velocity", cinematic: "Cinematic", pov: "POV",
 };
-export const DEFAULT_STYLE: EditStyle = { brief: "", grade: "auto", font: "auto", transitions: [], motions: [], fx: [], speeds: [], text: [] };
+export const GRADE_IDS = ["golden", "cold_mono", "pastel", "punchy", "teal_orange", "natural"] as const;
+export const FONT_IDS = ["bricolage", "anton", "bebas", "montserrat", "archivo", "space", "playfair", "caveat", "inter"] as const;
+
+/** Ce schimbă organizatorul peste preset (un StyleSpec parțial). */
+export type StyleOverrides = Partial<{
+  grade: (typeof GRADE_IDS)[number];
+  font: (typeof FONT_IDS)[number];
+  [key: string]: unknown;
+}>;
+
+/** Stilul editului: presetul (sau „auto”: îl alege Gemini), ce se schimbă peste el și descrierea liberă (doar pentru conținut). */
+export type EditStyle = { preset: "auto" | PresetId; overrides: StyleOverrides; brief: string };
+export const DEFAULT_STYLE: EditStyle = { preset: "auto", overrides: {}, brief: "" };
 
 export type ProjectInput = {
   name: string;
@@ -212,12 +207,24 @@ export type Reel = {
     fx: string[];
     speed: number;
     drop?: boolean;
+    /** „plate” = carton negru cu text (Cinematic) */
+    kind?: "shot" | "plate";
+    peak?: boolean;
+    /** corecția de expunere (eq brightness) și luminozitatea sursei */
+    gain?: number;
+    luma?: number;
   }[];
   /** cine a decis montajul: editorul AI (Gemini) sau algoritmul de rezervă */
   source: "gemini" | "algoritm";
   error?: string;
   concept: string;
   style: EditStyle;
+  /** presetul folosit; `choice` = ce a ales organizatorul („auto” = l-a ales Gemini) */
+  preset?: PresetId;
+  preset_name?: string;
+  choice?: "auto" | PresetId;
+  spec?: Record<string, unknown>;
+  duplicates?: string[];
   grade: string;
   font: string;
   version: number;

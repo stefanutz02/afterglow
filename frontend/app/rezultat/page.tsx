@@ -137,7 +137,9 @@ export default function ResultPage() {
 function RedoPanel({ projectId, edit, initial, onDone }: { projectId: string; edit: NonNullable<Analysis["edit"]>; initial?: EditStyle; onDone: () => void }) {
   const { t } = useLang();
   const [open, setOpen] = useState(false);
-  const [style, setStyle] = useState<EditStyle>({ ...DEFAULT_STYLE, ...(initial ?? {}), ...(edit.style ?? {}) });
+  // stilul salvat (formă nouă: preset + overrides); proiectele vechi pornesc de la „AI alege”
+  const saved = edit.style && "preset" in edit.style ? edit.style : initial && "preset" in initial ? initial : DEFAULT_STYLE;
+  const [style, setStyle] = useState<EditStyle>({ ...DEFAULT_STYLE, ...saved, overrides: { ...(saved.overrides ?? {}) } });
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
 
@@ -165,9 +167,14 @@ function RedoPanel({ projectId, edit, initial, onDone }: { projectId: string; ed
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <p className="kicker">
-            {edit.source === "gemini" ? t.style.concept : t.style.algo} · {t.style.grades[edit.grade] ?? edit.grade} · {t.style.fonts[edit.font] ?? edit.font}
+            {edit.preset_name ?? edit.preset ?? ""}
+            {edit.choice === "auto" ? ` (${t.style.auto})` : ""} · {t.style.grades[edit.grade] ?? edit.grade} · {t.style.fonts[edit.font] ?? edit.font}
+            {edit.source !== "gemini" && ` · ${t.style.algo}`}
           </p>
-          <p className="mt-3 max-w-[60ch] text-[1.02rem] leading-relaxed">{edit.concept}</p>
+          <p className="mt-3 max-w-[60ch] text-[1.02rem] leading-relaxed">
+            <span className="text-muted">{t.style.concept}: </span>
+            {edit.concept}
+          </p>
           <p className="mt-2 text-[0.82rem] text-muted">
             {edit.cuts.length} {t.result.cuts} · {edit.texts.length} text · {t.ai.generated}
           </p>

@@ -16,16 +16,17 @@ from dotenv import find_dotenv, load_dotenv
 from fastapi import FastAPI, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 import db
 import editor
 import media
 import pipeline
+import presets
 
 load_dotenv(find_dotenv())
 
-VERSION = "0.14.0"
+VERSION = "0.15.0"
 STARTED = time.time()
 
 MAX_CLIPS = 10
@@ -80,18 +81,33 @@ def health():
 
 
 class EditStyle(BaseModel):
-    """Cum vrea organizatorul editul. Listele goale = editorul AI poate folosi orice."""
+    """Stilul editului: un preset (sau „auto”: îl alege Gemini) + ce a schimbat organizatorul + descrierea liberă.
+    Câmpurile vechi din v0.13 (grade, font, text…) se traduc în overrides; restul se ignoră."""
 
     model_config = {"str_strip_whitespace": True}
 
+    preset: Literal[("auto", *presets.PRESETS)] = "auto"  # type: ignore[valid-type]
+    overrides: dict = Field(default={})
     brief: str = Field(default="", max_length=600)
-    grade: Literal[("auto", *editor.GRADES)] = "auto"  # type: ignore[valid-type]
-    font: Literal[("auto", *editor.FONTS)] = "auto"  # type: ignore[valid-type]
-    transitions: list[Literal[("whip", *editor.TRANSITIONS)]] = []  # type: ignore[valid-type]
-    motions: list[Literal[tuple(editor.MOTIONS)]] = []  # type: ignore[valid-type]
-    fx: list[Literal[tuple(editor.FX)]] = []  # type: ignore[valid-type]
-    speeds: list[Literal[tuple(editor.SPEEDS)]] = []  # type: ignore[valid-type]
-    text: list[Literal[tuple(editor.TEXT_ANIMATIONS)]] = []  # type: ignore[valid-type]
+    grade: str = Field(default="auto", max_length=20)
+    font: str = Field(default="auto", max_length=20)
+    transitions: list[str] = Field(default=[], max_length=20)
+    motions: list[str] = Field(default=[], max_length=20)
+    fx: list[str] = Field(default=[], max_length=20)
+    speeds: list[str] = Field(default=[], max_length=20)
+    text: list[str] = Field(default=[], max_length=20)
+
+    @field_validator("overrides")
+    @classmethod
+    def known_fields(cls, v: dict) -> dict:
+        # doar câmpurile unui StyleSpec, validate; textele organizatorului scurtate
+        clean = {k: x for k, x in v.items() if k in presets.EDITABLE}
+        if isinstance(clean.get("texts"), list):
+            clean["texts"] = [str(t)[:80] for t in clean["texts"][:2]]
+        if isinstance(clean.get("end_line"), str):
+            clean["end_line"] = clean["end_line"][:80]
+        presets.resolve("mainstage", clean)  # aruncă doar dacă tot e invalid; resolve ignoră câmpurile greșite
+        return clean
 
 
 class ProjectIn(BaseModel):
@@ -316,12 +332,11 @@ def reedit(project_id: str, style: EditStyle) -> Status:
 
 @app.get("/api/editor")
 def editor_options() -> dict:
-    """Vocabularul editorului AI, pentru formular: look-uri, fonturi, tranziții, mișcări, efecte, viteze, animații de text."""
+    """Preseturile și vocabularul lor, pentru galeria de stiluri și „Personalizează”."""
     return {
-        "grades": {k: v[2] for k, v in editor.GRADES.items()},
+        "presets": presets.catalog(),
+        "grades": {k: v[2] for k, v in editor.GRADES.items() if k not in presets.LEGACY_GRADES},
         "fonts": {k: v[1] for k, v in editor.FONTS.items()},
-        "transitions": ["whip", *[t for t in editor.TRANSITIONS if not t.startswith("whip_")]],
-        "motions": editor.MOTIONS, "fx": editor.FX, "speeds": list(editor.SPEEDS), "text": editor.TEXT_ANIMATIONS,
     }
 
 

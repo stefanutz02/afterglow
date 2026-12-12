@@ -346,11 +346,11 @@ def check_length(info: dict, planned: float, what: str) -> None:
 
 
 def make_edit(project_id: str, results: dict) -> None:
-    """Editorul AI: Gemini decide montajul după stilul cerut și după imaginile momentelor; algoritmul doar dacă Gemini pică."""
+    """Editorul: presetul decide stilul, Gemini conținutul (ordinea, textele); fără Gemini, o ordine euristică."""
     progress = Progress(project_id, "edit")
     started = time.time()
     with db.connect() as conn:
-        project = dict(conn.execute("SELECT name, language, theme, edit_style FROM projects WHERE id = ?", (project_id,)).fetchone())
+        project = dict(conn.execute("SELECT name, artist, date, city, tickets, language, theme, edit_style FROM projects WHERE id = ?", (project_id,)).fetchone())
     style = json.loads(project.get("edit_style") or "{}")
     lang = "en" if project["language"] == "en" else "ro"
     progress.set(0.1, "gemini" if vision.has_key() else "algoritm", force=True)
@@ -408,7 +408,7 @@ def render_recap(project_id: str, results: dict) -> None:
     with db.connect() as conn:
         project = dict(conn.execute("SELECT name, language, theme FROM projects WHERE id = ?", (project_id,)).fetchone())
     lang = "en" if project["language"] == "en" else "ro"
-    rp = {k: v for k, v in results["reel"].items() if k in ("anchor", "audio_start", "duration", "tempo", "beats", "cuts", "card", "grade", "font")}
+    rp = {k: v for k, v in results["reel"].items() if k in ("anchor", "audio_start", "duration", "tempo", "beats", "cuts", "card", "grade", "font", "spec", "intro")}
     prepared = results["preprocess"]["clips"]
     anchor = results["audio"]["clips"][rp["anchor"]]
     drops = [d["t"] - rp["audio_start"] for d in anchor["drops"] if 0.5 < d["t"] - rp["audio_start"] < rp["duration"] - 2]
@@ -454,7 +454,7 @@ def render_recap(project_id: str, results: dict) -> None:
     ass = work / "recap.ass"
     card_line = (rp.get("card") or {}).get("line") or CARD_LINE[lang]
     # subtitrările în fontul editului; textele editorului rămân doar în reel (aici vorbește vocea)
-    accent = editor.GRADES.get(rp.get("grade") or "afterglow", editor.GRADES["afterglow"])[1]
+    accent = editor.accent_of({**(rp.get("spec") or {}), "grade": rp.get("grade")})
     styles, events = recap.subtitle_events(words, reel._ts, reel.W, reel.H, rp.get("font") or "bricolage", accent)
     reel.write_ass(ass, rp, card_line, project["name"], label=label, extra=(styles, events), with_texts=False)
     out, poster = base / "out" / "recap.mp4", base / "out" / "recap.jpg"

@@ -103,7 +103,10 @@ def write_script(project: dict, lang: str, p: dict, drop: float | None) -> dict:
             variants = vision.generate_json([prompt], list[Variant], temperature=0.8)
             for v in variants:  # pauza pentru drop vine uneori ca replică goală: e doar liniște
                 v.lines = sorted((x for x in v.lines if re.search(r"\w", x.text)), key=lambda x: x.start)
-            usable = [v for v in variants if v.lines and words_of(v) <= MAX_WORDS]
+            import editor  # anti-clișeu și în cod: o variantă cu expresii interzise nu se folosește
+
+            usable = [v for v in variants if v.lines and words_of(v) <= MAX_WORDS
+                      and all(editor.clean_text(x.text, 400) for x in v.lines)]
             if usable:
                 return {"source": "gemini", "variants": [v.model_dump() for v in variants], "chosen": variants.index(usable[0]), "prompt": values}
             error = f"toate variantele au peste {MAX_WORDS} de cuvinte"
