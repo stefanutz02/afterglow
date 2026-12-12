@@ -1,7 +1,7 @@
 """F8: recap = același montaj ca hype reel-ul + voice over, ca să se poată compara cu și fără voce (rețeta lui Riki).
 
 Gemini scrie scriptul (prompts/voiceover.md) → TTS (edge-tts sau ElevenLabs) → muzica scade sub voce
-→ faster-whisper dă timpii fiecărui cuvânt → subtitrări cuvânt cu cuvânt arse în video + „Made with AI”.
+→ faster-whisper dă timpii fiecărui cuvânt → subtitrări cuvânt cu cuvânt arse în video + „Made with Afterglow AI” (opțional).
 """
 
 import asyncio
@@ -19,7 +19,9 @@ from pydantic import BaseModel, Field
 
 import vision
 
-MAX_WORDS = 40  # promptul cere 35; lăsăm o mică toleranță înainte să alegem altă variantă
+def max_words(seconds: float) -> int:
+    """~2 cuvinte pe secundă, cu pauze: 35 la 18 s, ~85 la 45 s. Lăsăm o mică toleranță peste ce cere promptul."""
+    return max(35, round(seconds * 1.9))
 GAP = 0.12  # pauza minimă între replici
 
 THEMES = {
@@ -97,7 +99,9 @@ def write_script(project: dict, lang: str, p: dict, drop: float | None) -> dict:
         "shots": shots(p),
         "drop": f"{drop:.0f}" if drop is not None else "fără drop clar",
         "language": LANGUAGE[lang],
+        "words": max_words(p["duration"]),
     }
+    limit = values["words"] + 5
     prompt = fill((vision.PROMPTS / "voiceover.md").read_text(), values)
     if vision.has_key():
         try:
@@ -106,11 +110,11 @@ def write_script(project: dict, lang: str, p: dict, drop: float | None) -> dict:
                 v.lines = sorted((x for x in v.lines if re.search(r"\w", x.text)), key=lambda x: x.start)
             import editor  # anti-clișeu și în cod: o variantă cu expresii interzise nu se folosește
 
-            usable = [v for v in variants if v.lines and words_of(v) <= MAX_WORDS
+            usable = [v for v in variants if v.lines and words_of(v) <= limit
                       and all(editor.clean_text(x.text, 400) for x in v.lines)]
             if usable:
                 return {"source": "gemini", "variants": [v.model_dump() for v in variants], "chosen": variants.index(usable[0]), "prompt": values}
-            error = f"toate variantele au peste {MAX_WORDS} de cuvinte"
+            error = f"toate variantele au peste {limit} de cuvinte"
         except vision.VisionError as e:
             error = str(e)
     else:

@@ -98,6 +98,8 @@ class EditStyle(BaseModel):
     preset: Literal[("auto", *presets.PRESETS)] = "auto"  # type: ignore[valid-type]
     overrides: dict = Field(default={})
     brief: str = Field(default="", max_length=600)
+    length: int = Field(default=0, ge=0, le=60)  # durata reel/recap în secunde; 0 = automat (~18 s)
+    ai_label: bool = True  # „Made with Afterglow AI” arsă în video
     grade: str = Field(default="auto", max_length=20)
     font: str = Field(default="auto", max_length=20)
     transitions: list[str] = Field(default=[], max_length=20)
@@ -313,6 +315,8 @@ class Status(BaseModel):
     error: str
     elapsed_s: float
     queue: int
+    eta_s: float | None = None  # secunde rămase, din procesările trecute (F11)
+    planned: list[str] = []  # pașii pe care îi face jobul curent (o reeditare nu reanalizează)
 
 
 @app.post("/api/projects/{project_id}/process", status_code=202)
@@ -336,6 +340,24 @@ def reedit(project_id: str, style: EditStyle) -> Status:
             raise HTTPException(422, "Proiectul nu e analizat încă. Procesează-l întâi.")
         conn.execute("UPDATE projects SET edit_style = ?, updated_at = ? WHERE id = ?", (style.model_dump_json(), now(), project_id))
     pipeline.start(project_id, pipeline.REEDIT)
+    return project_status(project_id)
+
+
+class TextsIn(BaseModel):
+    tone: Literal["energic", "elegant", "amuzant"] | None = None
+
+
+@app.post("/api/projects/{project_id}/texts", status_code=202)
+def rewrite_texts(project_id: str, body: TextsIn = TextsIn()) -> Status:
+    """F9 / F14: (re)scrie textele de postare și calendarul, opțional cu alt ton. Fără să atingă video-urile."""
+    with db.connect() as conn:
+        load_project(conn, project_id)
+        ensure_idle(conn, project_id)
+        if "moments" not in pipeline.read_results(project_id):
+            raise HTTPException(422, "Proiectul nu e analizat încă. Procesează-l întâi.")
+        if body.tone:
+            conn.execute("UPDATE projects SET tone = ?, updated_at = ? WHERE id = ?", (body.tone, now(), project_id))
+    pipeline.start(project_id, pipeline.TEXTS, body.tone)
     return project_status(project_id)
 
 
@@ -384,9 +406,17 @@ def project_status(project_id: str) -> Status:
     if row["job_started"]:
         end = datetime.fromisoformat(row["job_finished"]) if row["job_finished"] else datetime.now(timezone.utc)
         elapsed = (end - datetime.fromisoformat(row["job_started"])).total_seconds()
+    planned = pipeline.planned(project_id)
+    eta = None
+    if row["status"] in ("queued", "processing"):
+        with db.connect() as conn:
+            footage = conn.execute("SELECT COALESCE(SUM(duration), 0) FROM clips WHERE project_id = ?", (project_id,)).fetchone()[0]
+        step = row["step"] if row["status"] == "processing" and row["step"] in planned else planned[0]
+        eta = pipeline.eta(project_id, step, row["progress"] if row["status"] == "processing" else 0, planned, footage)
     return Status(
         status=row["status"], step=row["step"], steps=[name for name, _ in pipeline.STEPS], progress=row["progress"],
         message=row["message"], error=row["error"], elapsed_s=round(elapsed, 1), queue=pipeline.jobs()["queued"],
+        eta_s=eta, planned=planned,
     )
 
 

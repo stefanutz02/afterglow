@@ -18,6 +18,7 @@ import audio
 import db
 import media
 import editor
+import kit
 import moments
 import recap
 import reel
@@ -362,7 +363,7 @@ def make_edit(project_id: str, results: dict) -> None:
 
 
 def render_reel(project_id: str, results: dict) -> None:
-    """F7: execută planul editorului (cadre pe beat, tranziții, efecte, texte, look, font), cu „Made with AI”."""
+    """F7: execută planul editorului (cadre pe beat, tranziții, efecte, texte, look, font), cu eticheta AI dacă e pornită."""
     progress = Progress(project_id, "reel")
     started = time.time()
     base = project_dir(project_id)
@@ -373,7 +374,7 @@ def render_reel(project_id: str, results: dict) -> None:
     p = results["edit"]
     card_line = (p.get("card") or {}).get("line") or CARD_LINE["en" if project["language"] == "en" else "ro"]
     ass = base / "work" / "reel.ass"
-    reel.write_ass(ass, p, card_line, project["name"])
+    reel.write_ass(ass, p, card_line, project["name"], label=reel.ai_label(p.get("style")))
     out, poster = base / "out" / "reel.mp4", base / "out" / "reel.jpg"
     try:
         run_ffmpeg(reel.ffmpeg_args(p, results["preprocess"]["clips"], base, ass, out), p["duration"], lambda f: progress.set(0.95 * f, f"{len(p['cuts'])}"))
@@ -453,7 +454,9 @@ def render_recap(project_id: str, results: dict) -> None:
 
     # atribuirea ElevenLabs doar dacă toată vocea e de la ei (la o rezervă parțială, vocile s-ar amesteca)
     eleven = providers == {"elevenlabs"}
-    label = "Made with AI · voce elevenlabs.io" if eleven else "Made with AI"
+    label = reel.ai_label(results["reel"].get("style"))
+    if label and eleven:
+        label += " · voce elevenlabs.io"
     ass = work / "recap.ass"
     card_line = (rp.get("card") or {}).get("line") or CARD_LINE[lang]
     # subtitrările în fontul editului; textele editorului rămân doar în reel (aici vorbește vocea)
@@ -517,7 +520,7 @@ def quick_preview(project_id: str, style: dict) -> dict:
     out.parent.mkdir(parents=True, exist_ok=True)
     ass = base / "work" / "preview.ass"
     with _preview_lock:
-        reel.write_ass(ass, p, "", project["name"])
+        reel.write_ass(ass, p, "", project["name"], label=reel.ai_label(style))
         try:
             subprocess.run(["ffmpeg", "-v", "error", "-y", *reel.ffmpeg_args(p, results["preprocess"]["clips"], base, ass, out, draft=True)],
                            check=True, capture_output=True, timeout=120)
@@ -532,8 +535,78 @@ def quick_preview(project_id: str, style: dict) -> dict:
     }
 
 
-STEPS = [("preprocess", preprocess), ("audio", analyze_audio), ("vision", analyze_frames), ("moments", pick_moments), ("edit", make_edit), ("reel", render_reel), ("recap", render_recap)]
-REEDIT = {"edit", "reel", "recap"}  # „Editează din nou”: fără să reanalizăm clipurile
+def write_texts(project_id: str, results: dict, tone: str | None = None) -> None:
+    """F9: textele pentru rețele și calendarul pe 7 zile (structura din cod, textele de la Gemini)."""
+    progress = Progress(project_id, "texts")
+    started = time.time()
+    with db.connect() as conn:
+        project = dict(conn.execute("SELECT name, artist, date, city, tickets, language, tone, theme FROM projects WHERE id = ?", (project_id,)).fetchone())
+    lang = "en" if project["language"] == "en" else "ro"
+    progress.set(0.1, "gemini" if vision.has_key() else "local", force=True)
+    out = kit.write(project, lang, results["moments"]["items"], "recap" in results, tone or _tone.pop(project_id, None))
+    results["kit"] = {**out, "seconds": round(time.time() - started, 2)}
+    progress.set(1, out["source"], force=True)
+
+
+_tone: dict[str, str] = {}  # „Rescrie cu alt ton” (F14): tonul cerut, doar pentru rularea următoare
+
+STEPS = [("preprocess", preprocess), ("audio", analyze_audio), ("vision", analyze_frames), ("moments", pick_moments), ("edit", make_edit), ("reel", render_reel), ("recap", render_recap), ("texts", write_texts)]
+REEDIT = {"edit", "reel", "recap"}  # „Editează din nou”: fără să reanalizăm clipurile (textele rămân)
+TEXTS = {"texts"}
+
+
+# cât durează un pas, fără istoric: (secunde fixe, secunde pe secundă de material)
+DEFAULT_COST = {"preprocess": (4, 0.3), "audio": (2, 0.05), "vision": (8, 0.02), "moments": (1, 0), "edit": (12, 0),
+                "reel": (14, 0), "recap": (30, 0), "texts": (6, 0)}
+SCALES = {"preprocess", "audio", "vision"}  # pașii care cresc cu cantitatea de material
+_cost_cache: dict = {"at": 0.0, "data": None}
+_step_started: dict[str, float] = {}
+
+
+def step_costs() -> dict[str, tuple[float, float]]:
+    """Medianele din ultimele 12 procesări complete (timings sunt cumulative de la pornirea jobului). Cache 5 min."""
+    if _cost_cache["data"] and time.time() - _cost_cache["at"] < 300:
+        return _cost_cache["data"]
+    samples: dict[str, list[float]] = {s: [] for s, _ in STEPS}
+    root = Path(os.getenv("DATA_DIR", "data")) / "projects"
+    files = sorted(root.glob("*/project.json"), key=lambda f: f.stat().st_mtime, reverse=True)[:40] if root.exists() else []
+    used = 0
+    for f in files:
+        try:
+            r = json.loads(f.read_text())
+        except (OSError, ValueError):
+            continue
+        tm, footage = r.get("timings") or {}, (r.get("preprocess") or {}).get("footage_seconds") or 0
+        if "preprocess" not in tm or not footage:
+            continue  # doar procesări complete (o reeditare începe cu edit)
+        prev = 0.0
+        for s, _ in STEPS:
+            if s in tm:
+                d = max(0.0, tm[s] - prev)
+                samples[s].append(d / footage if s in SCALES else d)
+                prev = tm[s]
+        used += 1
+        if used >= 12:
+            break
+    med = lambda xs: sorted(xs)[len(xs) // 2]  # noqa: E731
+    data = {s: ((0, med(xs)) if s in SCALES else (med(xs), 0)) if len(xs) >= 2 else DEFAULT_COST[s] for s, xs in samples.items()}
+    _cost_cache.update(at=time.time(), data=data)
+    return data
+
+
+def eta(project_id: str, step: str, progress: float, steps: list[str], footage: float) -> float | None:
+    """Secundele rămase: pasul curent (după viteza lui de până acum, dacă a avansat destul) + pașii care urmează."""
+    if step not in steps:
+        return None
+    costs = step_costs()
+    cost = lambda s: costs[s][0] + costs[s][1] * footage  # noqa: E731
+    i = steps.index(step)
+    left = cost(step) * (1 - progress)
+    started = _step_started.get(project_id)
+    if started and progress > 0.15:
+        spent = time.time() - started
+        left = 0.5 * left + 0.5 * spent * (1 - progress) / progress
+    return round(left + sum(cost(s) for s in steps[i + 1 :]), 1)
 
 
 def _run(project_id: str, only: set[str] | None = None) -> None:
@@ -548,6 +621,7 @@ def _run(project_id: str, only: set[str] | None = None) -> None:
         for step, fn in STEPS:
             if only and step not in only:
                 continue
+            _step_started[project_id] = time.time()
             fn(project_id, results)
             results.setdefault("timings", {})[step] = round(time.time() - started, 2)
             write_results(project_id, results)
@@ -559,10 +633,21 @@ def _run(project_id: str, only: set[str] | None = None) -> None:
         set_status(project_id, status="error", step=step, error="Ceva nu a mers pe server. Încearcă din nou.", job_finished=now())
     finally:
         _running = None
+        _step_started.pop(project_id, None)
         print(f"job {project_id}: {time.time() - started:.1f} s", flush=True)
 
 
-def start(project_id: str, only: set[str] | None = None) -> None:
+_plan: dict[str, list[str]] = {}  # pașii pe care îi va face jobul (pentru estimare)
+
+
+def planned(project_id: str) -> list[str]:
+    return _plan.get(project_id) or [s for s, _ in STEPS]
+
+
+def start(project_id: str, only: set[str] | None = None, tone: str | None = None) -> None:
+    _plan[project_id] = [s for s, _ in STEPS if not only or s in only]
+    if tone:
+        _tone[project_id] = tone
     set_status(project_id, status="queued", step="", progress=0, message="", error="")
     _queue.append(project_id)
     _executor.submit(_run, project_id, only)

@@ -1,12 +1,12 @@
 <!-- F8: voice over pentru recap. Îl editează Riki. Codul înlocuiește doar câmpurile dintre acolade:
-     {event}, {seconds} durata reel-ului, {theme} (nostalgie / atmosferă / anunț artist),
+     {event}, {seconds} durata reel-ului, {words} câte cuvinte încap (crește cu durata), {theme} (nostalgie / atmosferă / anunț artist),
      {shots} cadrele în ordine, cu secunda la care apar, {drop} secunda la care intră muzica tare, {language}. -->
 
 Scrie un voice over în {language} pentru un reel de {seconds} secunde despre {event}.
 Tema: {theme}.
 Cadrele, în ordine: {shots}.
 
-Maximum 35 de cuvinte, propoziții scurte, ton cald și energic, persoana a II-a.
+Maximum {words} de cuvinte, propoziții scurte, ton cald și energic, persoana a II-a.
 Prima propoziție trebuie să oprească scroll-ul în 2 secunde.
 Lasă o pauză pentru momentul în care intră muzica tare (secunda {drop}).
 Nu inventa informații: fără artiști, date sau prețuri care nu apar mai sus.

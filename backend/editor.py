@@ -94,11 +94,16 @@ def accent_of(spec: dict) -> str:
 # ---------- grila de beat-uri ----------
 
 
-def grid(audio: dict, prepared: dict, with_card: bool = True) -> dict:
+def grid(audio: dict, prepared: dict, with_card: bool = True, target: float | None = None) -> dict:
     """Fereastra de sunet (din ancoră) și beat-urile ei: aici se așază montajul."""
     anchor = audio["anchor"]
+    if target and prepared[anchor]["duration"] < target - 0.5:
+        # durata cerută nu încape în ancoră (o singură pistă audio): cel mai energic clip destul de lung, altfel cel mai lung
+        energy_of = lambda c: sum(audio["clips"][c]["energy"]) / max(1, len(audio["clips"][c]["energy"]))  # noqa: E731
+        long = [c for c in audio["clips"] if c in prepared and prepared[c]["duration"] >= target - 0.5]
+        anchor = max(long, key=energy_of) if long else max((c for c in audio["clips"] if c in prepared), key=lambda c: prepared[c]["duration"])
     a = audio["clips"][anchor]
-    start, length = reel.audio_window(a["energy"], a["beats"], prepared[anchor]["duration"], [d["t"] for d in a["drops"]])
+    start, length = reel.audio_window(a["energy"], a["beats"], prepared[anchor]["duration"], [d["t"] for d in a["drops"]], target=target)
     rel = [b - start for b in a["beats"] if start - 0.01 <= b < start + length - 0.05]
     period = 60 / a["tempo"] if 60 <= a["tempo"] <= 200 else 0.5
     if len(rel) < 4:  # fără beat clar: o grilă regulată
@@ -552,6 +557,8 @@ def make_edit(style: dict, project: dict, lang: str, moments: list[dict], audio:
     choice = style.get("preset") or "auto"
     overrides = {**presets.from_legacy(style), **(style.get("overrides") or {})}
     brief = style.get("brief") or ""
+    length = int(style.get("length") or 0)  # secunde; 0 = automat (~18 s)
+    target = float(length) if length else None
     fixed = presets.resolve(choice, overrides) if choice in presets.PRESETS else None
 
     source, error = "gemini", ""
@@ -559,7 +566,7 @@ def make_edit(style: dict, project: dict, lang: str, moments: list[dict], audio:
         if fixed is None:  # „AI alege”: presetul ales data trecută
             fixed = presets.resolve(content.preset, overrides)
     elif vision.has_key():
-        g0 = grid(audio, prepared, True if fixed is None else fixed.card)
+        g0 = grid(audio, prepared, True if fixed is None else fixed.card, target)
         try:
             content = ask_gemini(choice, fixed, brief, project, lang, g0, moments, prepared, base)
         except vision.VisionError as err:
@@ -570,10 +577,11 @@ def make_edit(style: dict, project: dict, lang: str, moments: list[dict], audio:
     spec = fixed or presets.resolve(content.preset if content else "mainstage", overrides)
     if content is None:
         content, source = default_content(moments, project, lang, spec), "algoritm"
-    g = grid(audio, prepared, spec.card)
+    g = grid(audio, prepared, spec.card, target)
     plan = build(spec, content, g, moments, prepared, project, lang, base, source)
     plan["choice"] = choice
-    plan["style"] = {"preset": choice, "overrides": overrides, "brief": brief}
+    plan["style"] = {"preset": choice, "overrides": overrides, "brief": brief, "length": length, "ai_label": style.get("ai_label", True) is not False}
+    plan["requested"] = length
     if error:
         plan["error"] = error
     return plan

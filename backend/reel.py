@@ -32,11 +32,14 @@ def mean(xs: list[float]) -> float:
     return sum(xs) / len(xs) if xs else 0.0
 
 
+LENGTHS = (15, 30, 45, 60)  # ce poate alege organizatorul; 0 = automat (TARGET_SECONDS)
+
+
 def audio_window(energy: list[float], beats: list[float], duration: float, drops: list[float] | None = None,
-                 drop_at: float = DROP_AT) -> tuple[float, float]:
-    """15–20 s din ancoră, pornite pe un beat: multă energie, un început care nu e liniște și, dacă se poate,
+                 drop_at: float = DROP_AT, target: float | None = None) -> tuple[float, float]:
+    """`target` s (implicit 18) din ancoră, cel mult cât ține ancora (o singură pistă audio), pornite pe un beat: multă energie, un început care nu e liniște și, dacă se poate,
     un drop în jurul secundei `drop_at` (intro → drop → final: structura pe care o folosesc preseturile)."""
-    length = min(TARGET_SECONDS, duration)
+    length = min(target or TARGET_SECONDS, duration)
     starts = [b for b in beats if b + length <= duration + 0.01] or [0.0]
 
     def score(s: float) -> float:
@@ -170,7 +173,15 @@ def text_events(texts: list[dict], beats: list[float], font_key: str, accent: st
     return styles, events
 
 
-def write_ass(path: Path, p: dict, card_line: str, card_title: str, label: str = "Made with AI",
+AI_LABEL = "Made with Afterglow AI"
+
+
+def ai_label(style: dict | None) -> str:
+    """Eticheta AI arsă în video: implicit pornită (regula Hackstage), organizatorul o poate opri din stil."""
+    return AI_LABEL if (style or {}).get("ai_label", True) else ""
+
+
+def write_ass(path: Path, p: dict, card_line: str, card_title: str, label: str = AI_LABEL,
               extra: tuple[list[str], list[str]] = ([], []), with_texts: bool = True) -> None:
     """Tot textul arș în video: textele presetului, finalul, „Made with AI”, plus `extra` (subtitrările recap-ului)."""
     import editor
@@ -191,8 +202,9 @@ def write_ass(path: Path, p: dict, card_line: str, card_title: str, label: str =
         "[Events]",
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
         *events, *extra[1],
-        f"Dialogue: 4,{_ts(0)},{_ts(p['duration'])},AI,,0,0,0,,{label}",  # regula hackathonului: tot timpul
     ]
+    if label:  # tot timpul, sus-dreapta
+        lines.append(f"Dialogue: 4,{_ts(0)},{_ts(p['duration'])},AI,,0,0,0,,{label}")
     if p.get("card"):
         at = p["card"]["at"]
         title_raw = _clean(card_title)
