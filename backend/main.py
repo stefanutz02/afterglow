@@ -25,7 +25,7 @@ import pipeline
 
 load_dotenv(find_dotenv())
 
-VERSION = "0.13.0"
+VERSION = "0.14.0"
 STARTED = time.time()
 
 MAX_CLIPS = 10
@@ -121,6 +121,7 @@ class Clip(BaseModel):
     orientation: Literal["vertical", "horizontal"]
     thumb_url: str
     created_at: str
+    prepared: bool = False  # F3 deja făcut în fundal, imediat după upload
 
 
 class Project(ProjectIn):
@@ -138,6 +139,7 @@ def clip_from_row(row) -> Clip:
         has_audio=bool(r["has_audio"]),
         orientation="vertical" if r["height"] > r["width"] else "horizontal",
         thumb_url=f"/api/projects/{r['project_id']}/clips/{r['id']}/thumb",
+        prepared=pipeline.is_prepared(r["project_id"], r["id"]),
     )
 
 
@@ -239,6 +241,7 @@ def upload_clip(project_id: str, file: UploadFile) -> Clip:
             row,
         )
         conn.execute("UPDATE projects SET status = 'uploaded', updated_at = ? WHERE id = ?", (now(), project_id))
+    pipeline.prepare_early(project_id, clip_id)  # F3 pornește acum, nu după ce au ajuns toate clipurile
     clip = clip_from_row(row)
     print(f"clip {project_id}/{clip_id}: {size / 1e6:.1f} MB, {info['duration']} s, {time.time() - started:.1f} s pe server", flush=True)
     return clip
@@ -269,6 +272,8 @@ def delete_clip(project_id: str, clip_id: str):
         conn.execute("DELETE FROM clips WHERE id = ?", (clip_id,))
     (project_dir(project_id) / "raw" / row["file"]).unlink(missing_ok=True)
     (project_dir(project_id) / "thumbs" / f"{clip_id}.jpg").unlink(missing_ok=True)
+    for f in (project_dir(project_id) / "work").glob(f"{clip_id}.*"):  # pregătirea de la upload
+        f.unlink(missing_ok=True)
 
 
 # ---------- Procesare (F3 și pașii care vin) ----------

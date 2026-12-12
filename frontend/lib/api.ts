@@ -57,6 +57,7 @@ export type ServerClip = {
   orientation: "vertical" | "horizontal";
   thumb_url: string;
   created_at: string;
+  prepared?: boolean; // F3 făcut deja în fundal, imediat după upload
 };
 
 export type Project = ProjectInput & { id: string; status: string; created_at: string; updated_at: string; clips: ServerClip[] };

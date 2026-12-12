@@ -9,6 +9,7 @@ import { clips as demoClips, fmt } from "@/lib/demo";
 import { EditStyleForm } from "@/components/EditStyle";
 import { Segmented } from "@/components/Segmented";
 import { Stagger, Item } from "@/components/Stagger";
+import { compressClip } from "@/lib/compress";
 import { ApiError, createProject, deleteClip, LANGUAGES, MAX_CLIP_MB, THEMES, TONES, uploadClip } from "@/lib/api";
 import { rememberProject } from "@/lib/useProject";
 
@@ -38,6 +39,8 @@ function readClip(file: File): Promise<Clip> {
     video.onerror = () => reject(new Error(file.name));
   });
 }
+
+const mb = (bytes: number) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`);
 
 export default function EventPage() {
   const { t, lang } = useLang();
@@ -142,23 +145,61 @@ export default function EventPage() {
       }
     }
 
-    for (const c of clips) {
-      if (!c.file || c.serverId) continue; // clipurile demo nu au fișier; cele urcate deja nu se mai trimit
-      updateClip(c.id, { progress: 0, error: undefined });
-      try {
-        const server = await uploadClip(id, c.file, (p) => updateClip(c.id, { progress: p }));
-        updateClip(c.id, { serverId: server.id, progress: undefined });
-      } catch (e) {
-        updateClip(c.id, { error: uploadMessage(e, c.name), progress: undefined });
-        setSubmitError(t.event.uploadStopped);
-        setSaving(false);
-        return;
-      }
+    // clipurile demo nu au fișier; cele urcate deja nu se mai trimit
+    const todo = clips.filter((c) => c.file && !c.serverId);
+    // comprimarea clipului următor merge în paralel cu upload-ul celui curent (CPU vs. rețea)
+    const ready = new Map<string, Promise<File>>();
+    let chain: Promise<unknown> = Promise.resolve();
+    for (const c of todo) {
+      const p = chain.then(() => prepare(c));
+      ready.set(c.id, p);
+      chain = p.catch(() => {});
+    }
+    let failed = false;
+    for (const c of todo) {
+      if (!(await send(id, c, await ready.get(c.id)!))) failed = true;
+    }
+    if (failed) {
+      setSubmitError(t.event.uploadStopped);
+      setSaving(false);
+      return;
     }
     router.push(`/procesare/?id=${id}`);
   }
 
+  async function prepare(c: Clip): Promise<File> {
+    if (c.sent) return c.sent;
+    updateClip(c.id, { phase: "compress", progress: 0, error: undefined });
+    const r = await compressClip(c.file!, (p) => updateClip(c.id, { progress: p }));
+    updateClip(c.id, { sent: r.file, sentSize: r.file.size, compressed: r.compressed });
+    return r.file;
+  }
+
+  async function send(id: string, c: Clip, file: File): Promise<boolean> {
+    updateClip(c.id, { phase: "upload", progress: 0, error: undefined });
+    try {
+      const server = await uploadClip(id, file, (p) => updateClip(c.id, { progress: p }));
+      updateClip(c.id, { serverId: server.id, phase: "done", progress: undefined });
+      return true;
+    } catch (e) {
+      updateClip(c.id, { error: uploadMessage(e, c.name), phase: "error", progress: undefined });
+      return false;
+    }
+  }
+
+  // „Reîncearcă” pe un singur clip: fără să reurcăm restul
+  async function retry(c: Clip) {
+    if (!projectId || !c.file) return submit();
+    if (!(await send(projectId, c, await prepare(c)))) return;
+    setSubmitError("");
+    if (clips.every((x) => !x.file || x.serverId || x.id === c.id)) router.push(`/procesare/?id=${projectId}`);
+  }
+
   const total = clips.reduce((s, c) => s + c.duration, 0);
+  const squeezed = clips.filter((c) => c.compressed && c.file && c.sentSize);
+  const before = squeezed.reduce((s, c) => s + c.file!.size, 0);
+  const after = squeezed.reduce((s, c) => s + c.sentSize!, 0);
+  const busy = (c: Clip) => c.phase === "compress" || c.phase === "upload";
   const estimate = Math.max(1, Math.round(total / 90));
   const left = MAX_CLIPS - clips.length;
 
@@ -254,7 +295,7 @@ export default function EventPage() {
                     <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/5 to-transparent" />
                     <button
                       onClick={() => removeClip(c)}
-                      disabled={c.progress !== undefined}
+                      disabled={busy(c)}
                       aria-label={`${t.event.remove}: ${c.name}`}
                       className="absolute top-3 right-3 grid h-8 w-8 place-items-center rounded-full bg-black/55 text-sm opacity-80 backdrop-blur transition hover:scale-105 hover:opacity-100"
                     >
@@ -266,15 +307,35 @@ export default function EventPage() {
                       </div>
                     )}
                     {c.serverId && <span className="absolute top-3 left-3 grid h-7 w-7 place-items-center rounded-full bg-ok/20 text-xs text-ok backdrop-blur">✓</span>}
-                    {c.error && <span className="absolute top-3 left-3 grid h-7 w-7 place-items-center rounded-full bg-coral/30 text-xs font-bold text-coral backdrop-blur">!</span>}
+                    {c.error && (
+                      <button
+                        type="button"
+                        onClick={() => retry(c)}
+                        className="absolute top-3 left-3 rounded-full border border-coral/60 bg-black/75 px-3 py-1 text-xs font-semibold text-coral backdrop-blur transition hover:bg-black/90"
+                      >
+                        {t.event.phases.error} · {t.event.phases.retry}
+                      </button>
+                    )}
+                    {c.file && c.sentSize !== undefined && c.phase !== "compress" && (
+                      <span className="num absolute top-14 left-3 rounded-full bg-black/55 px-2.5 py-1 text-[0.7rem] text-muted backdrop-blur" data-saved>
+                        {c.compressed ? t.event.saved(mb(c.file.size), mb(c.sentSize)) : t.event.original}
+                      </span>
+                    )}
                     <div className="num absolute inset-x-4 bottom-3 flex justify-between text-[0.8rem]">
                       <span className="truncate pr-2">{c.name}</span>
-                      <span>{c.progress !== undefined ? `${Math.round(c.progress * 100)}%` : fmt(c.duration)}</span>
+                      <span data-phase={c.phase ?? ""}>
+                        {busy(c) ? `${t.event.phases[c.phase as "compress" | "upload"]} ${Math.round((c.progress ?? 0) * 100)}%` : c.phase === "done" ? `${t.event.phases.done} · ${fmt(c.duration)}` : fmt(c.duration)}
+                      </span>
                     </div>
                   </motion.li>
                 ))}
               </AnimatePresence>
             </motion.ul>
+          )}
+          {after > 0 && (
+            <p className="num mt-4 text-[0.82rem] text-ok" data-saved-total>
+              {t.event.savedTotal(mb(before), mb(after), Math.round((1 - after / before) * 100))}
+            </p>
           )}
 
           <motion.div

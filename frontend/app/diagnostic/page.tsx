@@ -9,9 +9,10 @@ import {
   getStatus, reedit, DEFAULT_STYLE, startProcessing, TAG_LABELS, uploadClip, type AudioClip, type FrameVision, type Moment, type Recap, type Reel, type Diagnostics, type PreparedClip, type ProjectInput, type ServerClip, type Status,
 } from "@/lib/api";
 import { Stagger, Item } from "@/components/Stagger";
+import { compressClip } from "@/lib/compress";
 import { EnergyCurve } from "@/components/EnergyCurve";
 
-const TESTS = ["health", "f1create", "f1get", "f1invalid", "f1missing", "f3empty", "f2txt", "f2corrupt", "f2upload", "f2thumb", "f3run", "f3files", "f4audio", "f5vision", "f6moments", "f7reel", "f7edit", "f8recap", "f7redo", "f2delete", "cleanup"] as const;
+const TESTS = ["health", "f1create", "f1get", "f1invalid", "f1missing", "f3empty", "f2txt", "f2corrupt", "f2compress", "f2upload", "f2thumb", "f3early", "f3run", "f3files", "f4audio", "f5vision", "f6moments", "f7reel", "f7edit", "f8recap", "f7redo", "f2delete", "cleanup"] as const;
 type TestId = (typeof TESTS)[number];
 type TestState = { status: "pending" | "running" | "ok" | "fail"; ms?: number; detail?: string };
 
@@ -85,6 +86,12 @@ export default function DiagnosticPage() {
       f3empty: () => expectStatus(startProcessing(need(ctx.id)), 422),
       f2txt: () => expectStatus(uploadClip(need(ctx.id), new File(["salut"], "test.txt"), () => {}), 415),
       f2corrupt: () => expectStatus(uploadClip(need(ctx.id), new File([crypto.getRandomValues(new Uint8Array(20000))], "stricat.mp4"), () => {}), 422),
+      f2compress: async () => {
+        const blob = await (await fetch("/diag-test.mp4")).blob();
+        const r = await compressClip(new File([blob], "diag-test.mp4", { type: "video/mp4" }), () => {}, true);
+        // fără WebCodecs nu e o eroare: aplicația urcă originalul
+        return r.compressed ? `${(blob.size / 1024).toFixed(0)} KB → ${(r.file.size / 1024).toFixed(0)} KB · WebCodecs · H.264 + AAC` : `se urcă originalul (${r.reason})`;
+      },
       f2upload: async () => {
         const blob = await (await fetch("/diag-test.mp4")).blob();
         const c = await uploadClip(need(ctx.id), new File([blob], "diag-test.mp4", { type: "video/mp4" }), () => {});
@@ -95,6 +102,15 @@ export default function DiagnosticPage() {
         const res = await fetch(fileUrl(need(ctx.clip).thumb_url));
         if (!res.ok || !res.headers.get("content-type")?.startsWith("image/")) throw new Error(`HTTP ${res.status}`);
         return `${((await res.blob()).size / 1024).toFixed(1)} KB jpeg`;
+      },
+      f3early: async () => {
+        // F3 pornește pe server imediat după upload, nu la „Creează”
+        for (let i = 0; i < 60; i++) {
+          const c = (await getProject(need(ctx.id))).clips.find((x) => x.id === need(ctx.clip).id);
+          if (c?.prepared) return `gata după ${(i * 0.5).toFixed(1)} s de la upload`;
+          await new Promise((r) => setTimeout(r, 500));
+        }
+        throw new Error("clipul nu a fost pregătit în 30 s");
       },
       f3run: async () => {
         const s = await processAndWait(need(ctx.id));

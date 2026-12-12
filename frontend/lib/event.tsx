@@ -21,7 +21,11 @@ export type Clip = {
   duration: number;
   thumb: string; // object URL sau imagine demo
   file?: File; // lipsește la clipurile demo
-  progress?: number; // 0–1 cât timp se urcă
+  progress?: number; // 0–1 în faza curentă (comprimare sau upload)
+  phase?: "compress" | "upload" | "done" | "error";
+  sent?: File; // fișierul comprimat (sau originalul), păstrat pentru reîncercare
+  sentSize?: number;
+  compressed?: boolean;
   serverId?: string; // setat după ce serverul l-a primit
   error?: string;
 };

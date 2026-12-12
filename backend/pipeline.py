@@ -7,6 +7,7 @@ Pașii noi (F4 audio, F5 vision...) se adaugă în STEPS, în ordine.
 import json
 import os
 import subprocess
+import threading
 import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
@@ -29,6 +30,9 @@ WAV_RATE = 22050  # rata implicită din librosa
 VISION_BUDGET = 36  # cadre trimise la Gemini pe proiect (free tier: ~6 cereri)
 
 _executor = ThreadPoolExecutor(max_workers=1)
+_early = ThreadPoolExecutor(max_workers=1)  # pregătirea clipurilor imediat după upload
+_locks: dict[str, threading.Lock] = {}
+_locks_guard = threading.Lock()
 _queue: list[str] = []
 _running: str | None = None
 
@@ -118,21 +122,29 @@ def run_ffmpeg(args: list[str], duration: float, on_progress) -> None:
         raise RuntimeError(stderr[-500:])
 
 
-def preprocess(project_id: str, results: dict) -> None:
-    with db.connect() as conn:
-        clips = [dict(r) for r in conn.execute("SELECT * FROM clips WHERE project_id = ? ORDER BY created_at, rowid", (project_id,))]
-    progress = Progress(project_id, "preprocess")
+def _clip_lock(cid: str) -> threading.Lock:
+    with _locks_guard:
+        return _locks.setdefault(cid, threading.Lock())
+
+
+def prepare_clip(project_id: str, clip: dict, report=lambda f: None) -> dict:
+    """F3 pentru un singur clip: 720p/30 fps + WAV + cadre. Rezultatul stă în work/<clip>.json, deci
+    pregătirea pornită la upload nu se mai repetă la procesare. Un lock pe clip: nu se face de două ori deodată."""
     base = project_dir(project_id)
     work = base / "work"
     work.mkdir(parents=True, exist_ok=True)
-    total = sum(c["duration"] for c in clips) or 1
-    done_seconds = 0.0
-    out: dict[str, dict] = {}
-
-    for i, clip in enumerate(clips):
+    cid, d = clip["id"], clip["duration"]
+    cache = work / f"{cid}.json"
+    with _clip_lock(cid):
+        if cache.exists():
+            try:
+                cached = json.loads(cache.read_text())
+                if all((base / cached[k]).exists() for k in ("video", "audio")):
+                    report(1.0)
+                    return {**cached, "cached": True}
+            except (ValueError, KeyError):
+                pass
         started = time.time()
-        cid, d = clip["id"], clip["duration"]
-        report = lambda f, i=i: progress.set((done_seconds + f * d) / total, f"{i}/{len(clips)}")  # noqa: E731
         video, audio, frames_dir = work / f"{cid}.mp4", work / f"{cid}.wav", work / "frames" / cid
 
         # 720 pe latura scurtă (vertical 720×1280, orizontal 1280×720), 30 fps, sunet AAC stereo.
@@ -146,30 +158,24 @@ def preprocess(project_id: str, results: dict) -> None:
             "-vf", f"{scale},setsar=1,fps={FPS}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", "-shortest", str(video),
         ]
-        try:
-            run_ffmpeg(args, d, lambda f: report(0.85 * f))
-            # WAV mono pentru librosa + un cadru la FRAME_EVERY secunde, dintr-o singură decodare
-            frames_dir.mkdir(parents=True, exist_ok=True)
-            for old in frames_dir.glob("*.jpg"):
-                old.unlink()
-            run_ffmpeg(
-                ["-i", str(video), "-map", "0:a", "-ac", "1", "-ar", str(WAV_RATE), "-c:a", "pcm_s16le", str(audio),
-                 "-map", "0:v", "-vf", f"fps=1/{FRAME_EVERY},scale=480:-2", "-q:v", "4", str(frames_dir / "%03d.jpg")],
-                d, lambda f: report(0.85 + 0.15 * f),
-            )
-            info = media.probe(video)
-        except (RuntimeError, subprocess.TimeoutExpired, media.InvalidVideo) as e:
-            print(f"preprocess {project_id}/{cid}: {e}", flush=True)
-            raise StepError(f"Nu am putut pregăti clipul {clip['name']}.") from e
-
-        frames = sorted(frames_dir.glob("*.jpg"))
+        run_ffmpeg(args, d, lambda f: report(0.85 * f))
+        # WAV mono pentru librosa + un cadru la FRAME_EVERY secunde, dintr-o singură decodare
+        frames_dir.mkdir(parents=True, exist_ok=True)
+        for old in frames_dir.glob("*.jpg"):
+            old.unlink()
+        run_ffmpeg(
+            ["-i", str(video), "-map", "0:a", "-ac", "1", "-ar", str(WAV_RATE), "-c:a", "pcm_s16le", str(audio),
+             "-map", "0:v", "-vf", f"fps=1/{FRAME_EVERY},scale=480:-2", "-q:v", "4", str(frames_dir / "%03d.jpg")],
+            d, lambda f: report(0.85 + 0.15 * f),
+        )
+        info = media.probe(video)
         rel = lambda p: str(p.relative_to(base))  # noqa: E731
-        out[cid] = {
+        out = {
             "name": clip["name"],
             "video": rel(video),
             "audio": rel(audio),
             "audio_bytes": audio.stat().st_size,
-            "frames": [rel(f) for f in frames],
+            "frames": [rel(f) for f in sorted(frames_dir.glob("*.jpg"))],
             "frame_every": FRAME_EVERY,
             "width": info["width"],
             "height": info["height"],
@@ -177,10 +183,54 @@ def preprocess(project_id: str, results: dict) -> None:
             "duration": info["duration"],
             "seconds": round(time.time() - started, 2),
         }
+        cache.write_text(json.dumps(out))
+        return out
+
+
+def prepare_early(project_id: str, clip_id: str) -> None:
+    """Pornit imediat după upload, în fundal: când organizatorul apasă „Creează”, clipurile sunt deja pregătite."""
+    def job() -> None:
+        with db.connect() as conn:
+            row = conn.execute("SELECT * FROM clips WHERE id = ? AND project_id = ?", (clip_id, project_id)).fetchone()
+        if row is None:  # șters între timp
+            return
+        try:
+            out = prepare_clip(project_id, dict(row))
+            print(f"pregătit la upload {project_id}/{clip_id}: {out['seconds']} s", flush=True)
+        except Exception as e:  # noqa: BLE001 — procesarea îl reface și raportează eroarea
+            print(f"pregătire la upload {project_id}/{clip_id}: {type(e).__name__}: {e}", flush=True)
+
+    _early.submit(job)
+
+
+def is_prepared(project_id: str, clip_id: str) -> bool:
+    return (project_dir(project_id) / "work" / f"{clip_id}.json").exists()
+
+
+def preprocess(project_id: str, results: dict) -> None:
+    with db.connect() as conn:
+        clips = [dict(r) for r in conn.execute("SELECT * FROM clips WHERE project_id = ? ORDER BY created_at, rowid", (project_id,))]
+    progress = Progress(project_id, "preprocess")
+    total = sum(c["duration"] for c in clips) or 1
+    done_seconds = 0.0
+    out: dict[str, dict] = {}
+
+    for i, clip in enumerate(clips):
+        d = clip["duration"]
+        report = lambda f, i=i: progress.set((done_seconds + f * d) / total, f"{i}/{len(clips)}")  # noqa: E731
+        try:
+            out[clip["id"]] = prepare_clip(project_id, clip, report)
+        except (RuntimeError, subprocess.TimeoutExpired, media.InvalidVideo) as e:
+            print(f"preprocess {project_id}/{clip['id']}: {e}", flush=True)
+            raise StepError(f"Nu am putut pregăti clipul {clip['name']}.") from e
         done_seconds += d
         progress.set(done_seconds / total, f"{i + 1}/{len(clips)}", force=True)
 
-    results["preprocess"] = {"clips": out, "seconds": round(sum(c["seconds"] for c in out.values()), 2), "footage_seconds": round(total, 2)}
+    early = sum(1 for c in out.values() if c.get("cached"))
+    results["preprocess"] = {
+        "clips": out, "seconds": round(sum(c["seconds"] for c in out.values()), 2), "footage_seconds": round(total, 2),
+        "prepared_at_upload": early,
+    }
 
 
 def analyze_audio(project_id: str, results: dict) -> None:

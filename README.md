@@ -8,18 +8,18 @@ Uneltele de clipuri existente aleg momentele după ce se *vorbește*. La un conc
 
 Făcut de [Era Innovations](https://erainnovations.ro) la Hackstage.ai 2026.
 
-**Versiunea curentă: 0.13.0** · istoricul complet în `CHANGELOG.md`.
+**Versiunea curentă: 0.14.0** · istoricul complet în `CHANGELOG.md`.
 
-## Screenshot-uri (v0.13.0)
+## Screenshot-uri (v0.14.0)
 
 | Prima pagină | Eveniment + upload |
 |---|---|
-| ![Prima pagină](screenshots/v0.13.0/00-landing.png) | ![Eveniment](screenshots/v0.13.0/01-eveniment.png) |
+| ![Prima pagină](screenshots/v0.14.0/00-landing.png) | ![Eveniment](screenshots/v0.14.0/01-eveniment.png) |
 | **Procesare live** | **Rezultat** |
-| ![Procesare](screenshots/v0.13.0/02-procesare.png) | ![Rezultat](screenshots/v0.13.0/03-rezultat.png) |
+| ![Procesare](screenshots/v0.14.0/02-procesare.png) | ![Rezultat](screenshots/v0.14.0/03-rezultat.png) |
 | **Kit de postare** | **Pe telefon** |
-| ![Kit](screenshots/v0.13.0/04-kit.png) | ![Mobil](screenshots/v0.13.0/05-mobil-rezultat.png) |
-| ![Diagnostic](screenshots/v0.13.0/06-diagnostic.png) | |
+| ![Kit](screenshots/v0.14.0/04-kit.png) | ![Mobil](screenshots/v0.14.0/05-mobil-rezultat.png) |
+| ![Diagnostic](screenshots/v0.14.0/06-diagnostic.png) | |
 
 ## Structura
 
@@ -77,7 +77,7 @@ Pentru frontend-ul local legat de API-ul local: `NEXT_PUBLIC_API_URL=http://loca
 | `POST /api/projects` | creează evenimentul (F1): `name` (obligatoriu), `artist`, `date`, `city`, `tickets`, `language` (`ro`/`en`/`both`), `tone` (`energic`/`elegant`/`amuzant`), `theme` (`atmosfera`/`nostalgie`/`anunt`: ideea clipului), `edit_style` (stilul editului, vezi mai jos) |
 | `GET /api/projects/{id}` | evenimentul salvat, cu clipurile lui |
 | `DELETE /api/projects/{id}` | șterge proiectul și fișierele lui |
-| `POST /api/projects/{id}/clips` | urcă un clip (F2, multipart `file`): MP4/MOV, max 60 s, 500 MB, 10 pe proiect |
+| `POST /api/projects/{id}/clips` | urcă un clip (F2, multipart `file`): MP4/MOV, max 60 s, 500 MB, 10 pe proiect. Pregătirea (F3) pornește imediat în fundal; clipul are `prepared: true` când e gata |
 | `GET /api/projects/{id}/clips/{clip}/thumb` | thumbnail-ul făcut de server |
 | `DELETE /api/projects/{id}/clips/{clip}` | șterge un clip |
 | `POST /api/projects/{id}/process` | pornește procesarea în fundal (F3 acum, pașii următori pe rând) |
@@ -89,6 +89,8 @@ Pentru frontend-ul local legat de API-ul local: `NEXT_PUBLIC_API_URL=http://loca
 | `GET /api/diagnostics` | server, unelte, totaluri, limite, ce chei sunt setate (fără valori) |
 
 Baza de date e SQLite, un singur fișier: `DATA_DIR/afterglow.db` (pe server `/srv/afterglow/data/afterglow.db`), creat automat la pornire.
+
+**Upload pe internet slab.** Browserul comprimă fiecare clip înainte să-l urce (`frontend/lib/compress.ts`, biblioteca mediabunny pe WebCodecs, cu accelerare hardware unde există): MP4 H.264, 720 pe latura scurtă, ~2,5 Mbps, AAC 128 kbps, fps-ul original (max 30). Un clip 4K de 254 MB ajunge la ~7,5 MB, iar sunetul rămâne același pentru analiza de energie. Clipurile deja mici, browserele fără WebCodecs și orice eroare de conversie urcă originalul, fără să blocheze. Clipurile urcă pe rând, cu progres real și stare pe fiecare: „comprim”, „urc”, „gata”, „eroare · Reîncearcă” (reîncercarea urcă doar clipul picat). Comprimarea clipului următor merge în paralel cu upload-ul celui curent, iar serverul pregătește fiecare clip imediat ce a ajuns.
 
 Prompturile pentru Gemini sunt în `backend/prompts/` (se pot edita fără restart): `vision.md` (cadre, F5), `editor.md` (editorul AI), `voiceover.md` (scriptul recap-ului, F8), `captions.md` (texte, F9).
 
@@ -123,7 +125,7 @@ Dacă s-a schimbat `backend/nginx.conf`: copiezi doar ce s-a schimbat în `/etc/
 
 ## Unelte AI și open-source
 
-Claude Code (scrierea codului), Gemini API (analiza cadrelor, editorul AI al montajului, scripturi, texte), Google Fonts (fonturi OFL), ElevenLabs (voce, elevenlabs.io), edge-tts, faster-whisper, librosa, FFmpeg, Next.js, Tailwind CSS, Motion, FastAPI, nginx, certbot (Let's Encrypt). Fotografiile demo sunt de pe Unsplash. Conținutul generat cu AI e etichetat „Made with AI” pe video și „Generat cu AI” în interfață.
+Claude Code (scrierea codului), Gemini API (analiza cadrelor, editorul AI al montajului, scripturi, texte), Google Fonts (fonturi OFL), ElevenLabs (voce, elevenlabs.io), edge-tts, faster-whisper, librosa, FFmpeg, mediabunny (comprimare video în browser, MPL-2.0), Next.js, Tailwind CSS, Motion, FastAPI, nginx, certbot (Let's Encrypt). Fotografiile demo sunt de pe Unsplash. Conținutul generat cu AI e etichetat „Made with AI” pe video și „Generat cu AI” în interfață.
 
 ## Echipa: Era Innovations
 
