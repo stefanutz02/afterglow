@@ -41,6 +41,12 @@ export function EnergyCurve({ data, moments, height = 240, progress, labels, axi
   const pad = 22; // loc pentru etichetele de deasupra vârfurilor
   const y = (v: number) => pad + (1 - v) * (height - pad - 8);
 
+  // momentele reale au secunde fracționare: valoarea curbei se interpolează
+  const at = (t: number) => {
+    const i = Math.max(0, Math.min(duration, Math.floor(t)));
+    const f = Math.min(1, Math.max(0, t - i));
+    return (data[i] ?? 0) * (1 - f) + (data[Math.min(duration, i + 1)] ?? 0) * f;
+  };
   const line = smoothPath(data.map((v, i) => [(i / duration) * W, y(v)]));
   const area = `${line} L${W},${height} L0,${height} Z`;
 
@@ -111,7 +117,7 @@ export function EnergyCurve({ data, moments, height = 240, progress, labels, axi
               onFocus={() => onActive?.(m.id)}
               onBlur={() => onActive?.(null)}
               className="absolute -translate-x-1/2 -translate-y-1/2 cursor-default"
-              style={{ left: `${x * 100}%`, top: y(data[m.t]) }}
+              style={{ left: `${x * 100}%`, top: y(at(m.t)) }}
               initial={{ scale: 0, opacity: 0 }}
               animate={visible ? { scale: isActive ? 1.35 : 1, opacity: 1 } : { scale: 0, opacity: 0 }}
               transition={{ type: "spring", bounce: 0.3, visualDuration: 0.45, delay: animateDraw ? delay + x * drawTime : 0 }}

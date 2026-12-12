@@ -7,47 +7,68 @@ import { Icon } from "@/components/Icon";
 import { PageHead } from "@/components/PageHead";
 import { useLang } from "@/lib/i18n";
 import { useProject } from "@/lib/useProject";
-import { DEFAULT_STYLE, getAnalysis, getStatus, projectFile, reedit, type Analysis, type EditStyle } from "@/lib/api";
+import { DEFAULT_STYLE, getAnalysis, getStatus, isDemo, projectFile, reedit, TAG_LABELS, type Analysis, type EditStyle } from "@/lib/api";
 import { EditStyleForm } from "@/components/EditStyle";
 import { BPM, byScore, CANDIDATES, CUTS, DURATION, energy, fmt, moments, recapLines } from "@/lib/demo";
 import { EnergyCurve } from "@/components/EnergyCurve";
 import { Segmented } from "@/components/Segmented";
 import { Stagger, Item } from "@/components/Stagger";
 
-const LENGTHS = [18, 38, 0]; // durata reel / recap; coperta e o imagine
 const avg = moments.reduce((s, m) => s + m.score, 0) / moments.length;
+const fmtTime = (s: number) => (s >= 60 ? `${Math.floor(s / 60)} min ${Math.round(s % 60)} s` : `${Math.round(s)} s`);
+
+type Why = { id: string; img: string; why: string; meta: string; score: number; used: boolean; bad: boolean; sub?: string };
 
 export default function ResultPage() {
   const { t, lang } = useLang();
   const project = useProject();
-  const [tab, setTab] = useState(1);
-  const [reel, setReel] = useState<{ src: string; poster: string } | null>(null);
-  const [recap, setRecap] = useState<{ src: string; poster: string } | null>(null);
+  const [tab, setTab] = useState(0);
+  const [analysis, setAnalysis] = useState<Analysis | null>(null);
 
-  const [edit, setEdit] = useState<Analysis["edit"] | null>(null);
-
-  // reel-ul și recap-ul reale; `?v=` schimbă adresa după „Editează din nou”, ca browserul să nu țină varianta veche
-  const load = (id: string) =>
-    getAnalysis(id)
-      .then((a) => {
-        const v = a.edit?.version ?? 0;
-        const file = (f: string) => `${projectFile(id, f)}?v=${v}`;
-        setEdit(a.edit ?? null);
-        if (a.recap) setRecap({ src: file(a.recap.file), poster: file(a.recap.poster) });
-        if (!a.reel) return;
-        setReel({ src: file(a.reel.file), poster: file(a.reel.poster) });
-      })
-      .catch(() => {});
+  const load = (id: string) => getAnalysis(id).then(setAnalysis).catch(() => {});
   useEffect(() => {
-    if (!project) return;
-    load(project.id).then(() => setTab(0));
+    if (project) load(project.id);
   }, [project]);
   const [active, setActive] = useState<string | null>(null);
+  const demo = !project || isDemo(project.id);
   const eventName = project?.name ?? "HACKSTAGE 2026 · Ziua 1";
+
+  // reel-ul și recap-ul reale; `?v=` schimbă adresa după „Editează din nou”, ca browserul să nu țină varianta veche
+  const a = analysis;
+  const v = a?.edit?.version ?? 0;
+  const file = (f: string) => `${projectFile(project!.id, f)}?v=${v}`;
+  const reel = a?.reel ? { src: file(a.reel.file), poster: file(a.reel.poster), length: a.reel.real_duration } : null;
+  const recap = a?.recap ? { src: file(a.recap.file), poster: file(a.recap.poster), length: a.recap.real_duration } : null;
+
+  // F10: curba și momentele reale; până se încarcă (sau fără server), datele demo scrise de mână
+  const real = !!(a?.audio && a.moments);
+  const curve = real && a!.audio!.timeline.energy.length > 1 ? a!.audio!.timeline.energy : energy;
+  const items = real ? a!.moments!.items : [];
+  const used = new Set((a?.reel?.cuts ?? []).map((c) => c.moment).filter(Boolean));
+  const markers = real ? items.filter((m) => used.has(m.id) || !used.size).map((m) => ({ id: m.id, t: m.t })) : moments;
+  const keptMoments = items.filter((m) => used.has(m.id));
+  const realAvg = keptMoments.length ? keptMoments.reduce((s, m) => s + m.hype, 0) / keptMoments.length : avg;
+  const cuts = a?.reel?.cuts.filter((c) => c.kind !== "plate").length ?? CUTS;
+  const bpm = a?.audio ? Math.round(a.audio.bpm) : BPM;
+  const total = a?.timings ? Math.max(...Object.values(a.timings)) : 171;
+  const whys: Why[] = real
+    ? [...items]
+        .sort((x, y) => Number(used.has(y.id)) - Number(used.has(x.id)) || y.hype - x.hype)
+        .map((m) => ({
+          id: m.id,
+          img: projectFile(project!.id, m.frame),
+          why: m.reason,
+          meta: [m.name, `${m.start.toFixed(1)}–${m.end.toFixed(1)} s`, ...m.tags.map((k) => TAG_LABELS[k]?.[lang] ?? k), ...(m.drop ? [t.result.drop] : [])].join(" · "),
+          sub: `${t.result.sound} ${Math.round(m.audio * 100)}% · ${t.result.image} ${Math.round(m.visual * 100)}%`,
+          score: m.hype,
+          used: used.has(m.id),
+          bad: m.bad,
+        }))
+    : byScore.map((m) => ({ id: m.id, img: m.img, why: m.why[lang], meta: [m.clip, m.range, ...m.tags.map((x) => x[lang])].join(" · "), score: m.score, used: true, bad: false }));
 
   return (
     <div className="pt-12 pb-6 sm:pt-16">
-      <PageHead kicker={`${eventName} · ${t.result.ready("2 min 51 s")}`} title={t.result.title} step={3}>
+      <PageHead kicker={`${eventName} · ${t.result.ready(fmtTime(total))}`} title={t.result.title} step={3}>
         <Link href={project ? `/kit/?id=${project.id}` : "/kit/"} className="btn btn-primary !min-h-14 !px-8 text-[1.05rem]">
           {t.result.kit} <Icon name="arrow" className="arrow" />
         </Link>
@@ -55,36 +76,44 @@ export default function ResultPage() {
 
       <Stagger className="mt-10 grid gap-6 lg:grid-cols-[minmax(0,0.36fr)_minmax(0,1fr)]">
         <Item>
-          <Segmented
-            id="result-tab"
-            className="glass !p-1.5"
-            options={t.result.tabs}
-            value={tab}
-            onChange={setTab}
-          />
-          <Player tab={tab} eventName={eventName} reel={tab === 1 ? recap : reel} />
+          <Segmented id="result-tab" className="glass !p-1.5" options={t.result.tabs} value={tab} onChange={setTab} />
+          <Player tab={tab} eventName={eventName} reel={tab === 1 ? recap : reel} cover={reel?.poster ?? null} />
         </Item>
 
         <div className="grid content-start gap-6">
-          {project && edit && <RedoPanel projectId={project.id} edit={edit} initial={project.edit_style} onDone={() => load(project.id)} />}
+          {project && a?.edit && !demo && <RedoPanel projectId={project.id} edit={a.edit} initial={project.edit_style} onDone={() => load(project.id)} />}
+          {demo && a?.edit && (
+            <Item className="glass rounded-[28px] p-6 sm:p-8">
+              <p className="kicker">
+                {a.edit.preset_name ?? a.edit.preset} · {t.style.grades[a.edit.grade] ?? a.edit.grade}
+              </p>
+              <p className="mt-3 max-w-[60ch] leading-relaxed">
+                <span className="text-muted">{t.style.concept}: </span>
+                {a.edit.concept}
+              </p>
+              <p className="mt-3 text-[0.82rem] text-muted">{t.result.demoRedo}</p>
+            </Item>
+          )}
           <Item className="glass rounded-[28px] p-6 sm:p-9">
             <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
               <div>
-                <p className="kicker">{t.result.curve(fmt(DURATION))}</p>
-                <h2 className="title mt-3 text-[1.35rem] sm:text-[1.6rem]">{t.result.kept(moments.length, CANDIDATES)}</h2>
+                <p className="kicker">{t.result.curve(fmt(curve.length - 1))}</p>
+                <h2 className="title mt-3 text-[1.35rem] sm:text-[1.6rem]">
+                  {real ? t.result.keptReal(keptMoments.length || items.length, a!.moments!.candidates) : t.result.kept(moments.length, CANDIDATES)}
+                </h2>
               </div>
               <div className="flex flex-wrap gap-2">
-                <span className="chip">{BPM} BPM</span>
+                <span className="chip">{bpm} BPM</span>
                 <span className="chip">
-                  {CUTS} {t.result.cuts}
+                  {cuts} {t.result.cuts}
                 </span>
                 <span className="chip chip-hot">
-                  {t.result.avg} {avg.toFixed(1)}
+                  {t.result.avg} {realAvg.toFixed(1)}
                 </span>
               </div>
             </div>
             <div className="mt-8">
-              <EnergyCurve data={energy} moments={moments} height={240} labels axis draw delay={0.3} active={active} onActive={setActive} />
+              <EnergyCurve data={curve} moments={markers} height={240} labels axis draw delay={0.3} active={active} onActive={setActive} />
             </div>
           </Item>
 
@@ -96,22 +125,27 @@ export default function ResultPage() {
               </p>
             </div>
             <ul className="mt-4">
-              {byScore.map((m) => (
+              {whys.map((m) => (
                 <li
                   key={m.id}
                   onMouseEnter={() => setActive(m.id)}
                   onMouseLeave={() => setActive(null)}
-                  className={`grid grid-cols-[auto_1fr_auto] items-center gap-4 border-t border-line py-5 transition-colors sm:grid-cols-[2.5rem_9rem_1fr_auto] sm:gap-6 ${active === m.id ? "bg-white/[0.025]" : ""}`}
+                  className={`grid grid-cols-[auto_1fr_auto] items-center gap-4 border-t border-line py-5 transition-colors sm:grid-cols-[2.5rem_9rem_1fr_auto] sm:gap-6 ${active === m.id ? "bg-white/[0.025]" : ""} ${m.used ? "" : "opacity-60"}`}
                 >
                   <span className="num hidden text-sm text-amber sm:block">{m.id}</span>
-                  <div className="zoom aspect-[16/10] w-24 overflow-hidden rounded-[12px] sm:w-36">
-                    <img src={m.img} alt="" className="h-full w-full object-cover" />
+                  <div className="zoom aspect-[16/10] w-24 overflow-hidden rounded-[12px] bg-black sm:w-36">
+                    <img src={m.img} alt="" loading="lazy" className="h-full w-full object-cover" />
                   </div>
                   <div className="min-w-0">
-                    <p className="leading-snug">{m.why[lang]}</p>
-                    <p className="num mt-2 truncate text-[0.8rem] text-muted">
-                      {m.clip} · {m.range} · {m.tags.map((x) => x[lang]).join(" · ")}
-                    </p>
+                    <p className="leading-snug">{m.why}</p>
+                    <p className="num mt-2 truncate text-[0.8rem] text-muted">{m.meta}</p>
+                    {(m.sub || m.used || m.bad) && real && (
+                      <p className="num mt-1 text-[0.74rem] text-muted">
+                        {m.used && <span className="text-ok">{t.result.inReel}</span>}
+                        {m.bad && <span className="text-coral">{t.result.avoided}</span>}
+                        {m.sub && <span> · {m.sub}</span>}
+                      </p>
+                    )}
                   </div>
                   <div className="text-right">
                     <p className="num text-2xl sm:text-3xl">{m.score.toFixed(1)}</p>
@@ -204,11 +238,11 @@ function RedoPanel({ projectId, edit, initial, onDone }: { projectId: string; ed
 }
 
 /** Previzualizare: până la randarea reală, trece prin momentele alese pe ritmul reel-ului. */
-function Player({ tab, eventName, reel }: { tab: number; eventName: string; reel: { src: string; poster: string } | null }) {
+function Player({ tab, eventName, reel, cover }: { tab: number; eventName: string; reel: { src: string; poster: string; length: number } | null; cover: string | null }) {
   const { t, lang } = useLang();
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
-  const length = LENGTHS[tab];
+  const length = reel?.length ?? [18, 38, 0][tab];
   const isCover = tab === 2;
 
   useEffect(() => {
@@ -226,6 +260,16 @@ function Player({ tab, eventName, reel }: { tab: number; eventName: string; reel
   const shot = isCover ? 0 : Math.floor(time / (tab === 0 ? 1.875 : 3.75)) % byScore.length;
   const lines = recapLines[lang];
   const line = lines[Math.floor(time / (length / lines.length)) % lines.length];
+
+  if (tab === 2 && cover)
+    return (
+      <div className="relative mt-4 aspect-[9/16] w-full overflow-hidden rounded-[30px] border border-white/10 bg-black shadow-[0_40px_100px_-30px_rgb(255_90_54/.3)] lg:max-h-[700px]">
+        <img src={cover} alt="" className="absolute inset-0 h-full w-full object-cover" />
+        <a href={cover} download="afterglow-coperta.jpg" className="chip absolute top-4 right-4 !text-[0.8rem]">
+          <Icon name="down" size={14} /> {t.result.downloadCover}
+        </a>
+      </div>
+    );
 
   if (tab < 2 && reel)
     return (
