@@ -364,6 +364,18 @@ export const rewriteTexts = (id: string, tone?: (typeof TONES)[number]): Promise
 export const getStatus = (id: string) => (isDemo(id) ? Promise.resolve(DEMO_STATUS) : request<Status>(`/projects/${id}/status`));
 export const getAnalysis = (id: string) => (isDemo(id) ? demoJson<Analysis>("analysis.json") : request<Analysis>(`/projects/${id}/analysis`));
 
+/** Așteaptă (polling la 1 s) până jobul pornit iese din coadă / procesare, cel mult `timeoutS`.
+ *  `onTick` vede fiecare status intermediar (testele verifică pe el estimarea și pașii planificați). */
+export async function waitDone(id: string, s: Status, onTick: (s: Status) => void = () => {}, timeoutS = 600): Promise<Status> {
+  for (let i = 0; s.status === "queued" || s.status === "processing"; i++) {
+    if (i >= timeoutS) throw new Error(`jobul nu s-a terminat în ${timeoutS} s (${s.status}, pasul ${s.step || "–"})`);
+    onTick(s);
+    await new Promise((r) => setTimeout(r, 1000));
+    s = await getStatus(id);
+  }
+  return s;
+}
+
 /** Pornește procesarea și așteaptă să termine; `onTick` primește statusul la fiecare secundă. */
 export async function processAndWait(id: string, onTick: (s: Status) => void = () => {}, timeoutS = 600): Promise<Status> {
   let s = await startProcessing(id);

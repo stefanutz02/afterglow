@@ -6,7 +6,7 @@ import { motion } from "motion/react";
 import { useLang, Rich } from "@/lib/i18n";
 import {
   API_URL, ApiError, createProject, deleteClip, deleteProject, fileUrl, getAnalysis, getDiagnostics, getHealth, getProject, processAndWait, projectFile,
-  getStatus, reedit, rewriteTexts, DEMO_ID, quickPreview, PRESET_IDS, DEFAULT_STYLE, startProcessing, TAG_LABELS, uploadClip, type AudioClip, type FrameVision, type Moment, type Recap, type Reel, type Diagnostics, type PreparedClip, type ProjectInput, type ServerClip, type Status,
+  getStatus, reedit, rewriteTexts, waitDone, DEMO_ID, quickPreview, PRESET_IDS, DEFAULT_STYLE, startProcessing, TAG_LABELS, uploadClip, type AudioClip, type FrameVision, type Moment, type Recap, type Reel, type Diagnostics, type PreparedClip, type ProjectInput, type ServerClip, type Status,
 } from "@/lib/api";
 import { Stagger, Item } from "@/components/Stagger";
 import { compressClip } from "@/lib/compress";
@@ -17,7 +17,7 @@ const TESTS = ["health", "f1create", "f1get", "f1invalid", "f1missing", "f3empty
 type TestId = (typeof TESTS)[number];
 type TestState = { status: "pending" | "running" | "ok" | "fail"; ms?: number; detail?: string };
 
-const TEST_PROJECT: ProjectInput = { name: "Test diagnostic", artist: "", date: "", city: "", tickets: "", language: "ro", tone: "energic", theme: "atmosfera" };
+const TEST_PROJECT: ProjectInput = { name: "Test diagnostic", artist: "", date: "", city: "", tickets: "https://example.com/bilete", language: "ro", tone: "energic", theme: "atmosfera" };
 
 const mb = (bytes: number) => `${(bytes / 1e6).toFixed(bytes < 1e7 ? 2 : 0)} MB`;
 const since = (s: number) => (s < 3600 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`);
@@ -60,7 +60,7 @@ export default function DiagnosticPage() {
   async function runAll() {
     setRunning(true);
     setTests(Object.fromEntries(TESTS.map((id) => [id, { status: "pending" }])) as Record<TestId, TestState>);
-    const ctx: { id?: string; clip?: ServerClip } = {};
+    const ctx: { id?: string; clip?: ServerClip; running?: Status[] } = {};
     const need = <T,>(v: T | undefined): T => {
       if (v === undefined) throw new Error("depinde de un test anterior care a eșuat");
       return v;
@@ -233,10 +233,7 @@ export default function DiagnosticPage() {
       f7redo: async () => {
         const before = (await getAnalysis(need(ctx.id))).edit?.version ?? 0;
         let s = await reedit(need(ctx.id), { ...DEFAULT_STYLE, preset: "cinematic", overrides: { grade: "cold_mono", font: "bebas" } });
-        while (s.status === "queued" || s.status === "processing") {
-          await new Promise((r) => setTimeout(r, 1000));
-          s = await getStatus(need(ctx.id));
-        }
+        s = await waitDone(need(ctx.id), s, (x) => (ctx.running ??= []).push(x));
         if (s.status === "error") throw new Error(s.error);
         const a = await getAnalysis(need(ctx.id));
         const e = a.edit!;
@@ -268,9 +265,13 @@ export default function DiagnosticPage() {
         if (!k) throw new Error("kitul lipsește din project.json");
         const { tiktok, reels, shorts } = k.posts;
         if (!tiktok?.text || !reels?.text || !shorts?.text || !shorts.title) throw new Error("un text e gol");
-        if ((shorts.title ?? "").length > 100 || tiktok.text.length > 2200) throw new Error("text peste limita rețelei");
+        // `limit` vine de la server: textul la TikTok / Reels, titlul la Shorts (descrierea Shorts are 5000)
+        const over = [["tiktok", tiktok.text, tiktok.limit], ["reels", reels.text, reels.limit], ["shorts title", shorts.title ?? "", shorts.limit], ["shorts", shorts.text, 5000]] as const;
+        const bad = over.find(([, text, limit]) => text.length > limit);
+        if (bad) throw new Error(`${bad[0]}: ${bad[1].length} > ${bad[2]} caractere`);
         if (k.calendar.length !== 7 || k.calendar.some((d) => !d.title || !d.image)) throw new Error(`${k.calendar.length} zile sau o zi fără titlu / imagine`);
-        if (p.tickets && !shorts.text.includes(p.tickets)) throw new Error("link-ul de bilete lipsește de pe Shorts");
+        if (!p.tickets) throw new Error("proiectul de test nu are link de bilete");
+        if (!shorts.text.includes(p.tickets)) throw new Error("link-ul de bilete lipsește de pe Shorts");
         const keyOn = !!(await getDiagnostics()).config.gemini_key;
         if (keyOn && k.source !== "gemini") throw new Error(k.error || "cheia e setată, dar textele nu sunt de la Gemini");
         return `${k.source} · ${tiktok.hashtags.length + reels.hashtags.length + shorts.hashtags.length} hashtag-uri · ${k.calendar[0].day}–${k.calendar[6].day} · ${k.seconds} s`;
@@ -278,11 +279,9 @@ export default function DiagnosticPage() {
       // F14: rescriere cu alt ton, fără să atingă video-urile
       f9tone: async () => {
         const before = await getAnalysis(need(ctx.id));
+        ctx.running = [];
         let s = await rewriteTexts(need(ctx.id), "amuzant");
-        while (s.status === "queued" || s.status === "processing") {
-          await new Promise((r) => setTimeout(r, 1000));
-          s = await getStatus(need(ctx.id));
-        }
+        s = await waitDone(need(ctx.id), s, (x) => (ctx.running ??= []).push(x));
         if (s.status === "error") throw new Error(s.error);
         const a = await getAnalysis(need(ctx.id));
         if (a.kit?.tone !== "amuzant") throw new Error(`tonul ${a.kit?.tone}`);
@@ -291,10 +290,14 @@ export default function DiagnosticPage() {
       },
       // F11: statusul are pașii planificați și estimarea (null când nu rulează nimic)
       f11eta: async () => {
-        const s = await getStatus(need(ctx.id));
-        if (!s.steps.includes("texts")) throw new Error(`pașii serverului: ${s.steps.join(", ")}`);
-        if (!("eta_s" in s)) throw new Error("serverul nu trimite eta_s (versiune veche?)");
-        return `${s.steps.length} pași · eta ${s.eta_s ?? "–"} · planificați: ${(s.planned ?? []).join(", ")}`;
+        // statusurile văzute cât rula rescrierea textelor (f9tone): estimarea trebuie să existe, iar planul = doar textele
+        const seen = ctx.running ?? [];
+        if (!seen.length) throw new Error("niciun status intermediar (rulează întâi f9tone)");
+        const withEta = seen.filter((x) => typeof x.eta_s === "number" && Number.isFinite(x.eta_s) && x.eta_s >= 0);
+        if (!withEta.length) throw new Error(`fără eta_s în timpul jobului: ${JSON.stringify(seen.at(-1))}`);
+        const plan = (withEta.at(-1)!.planned ?? []).join(",");
+        if (plan !== "texts") throw new Error(`pașii planificați pentru rescriere: „${plan}”, trebuia doar „texts”`);
+        return `${seen.length} statusuri · eta ${withEta.map((x) => Math.round(x.eta_s!)).join(" → ")} s · plan: ${plan}`;
       },
       // F12: proiectul demo e static în site: trebuie să meargă fără server
       f12demo: async () => {
@@ -307,19 +310,17 @@ export default function DiagnosticPage() {
       },
       // durata la alegere + eticheta AI oprită: reel-ul cerut de 15 s (cât permite cel mai lung clip)
       f7length: async () => {
-        let s = await reedit(need(ctx.id), { ...DEFAULT_STYLE, preset: "pov", length: 15, ai_label: false });
-        while (s.status === "queued" || s.status === "processing") {
-          await new Promise((r) => setTimeout(r, 1000));
-          s = await getStatus(need(ctx.id));
-        }
+        // 4 s: mai scurt decât clipul de test (6 s), deci altceva decât ar da durata automată (tot 6 s)
+        let s = await reedit(need(ctx.id), { ...DEFAULT_STYLE, preset: "pov", length: 4, ai_label: false });
+        s = await waitDone(need(ctx.id), s, (x) => (ctx.running ??= []).push(x));
         if (s.status === "error") throw new Error(s.error);
         const [a, p] = await Promise.all([getAnalysis(need(ctx.id)), getProject(need(ctx.id))]);
         const e = a.edit!;
         const longest = Math.max(...p.clips.map((c) => c.duration));
-        const want = Math.min(15, longest);
-        if (e.style.length !== 15 || e.style.ai_label !== false) throw new Error(`stilul salvat: ${JSON.stringify(e.style)}`);
+        const want = Math.min(4, longest);
+        if (e.style.length !== 4 || e.style.ai_label !== false) throw new Error(`stilul salvat: ${JSON.stringify(e.style)}`);
         if (Math.abs(e.duration - want) > 0.6) throw new Error(`durata ${e.duration} s, trebuia ~${want} s`);
-        return `${e.duration} s (cerut 15, cel mai lung clip ${longest.toFixed(1)} s) · fără etichetă`;
+        return `${e.duration} s (cerut 4, cel mai lung clip ${longest.toFixed(1)} s) · fără etichetă`;
       },
       f2delete: async () => {
         await deleteClip(need(ctx.id), need(ctx.clip).id);
