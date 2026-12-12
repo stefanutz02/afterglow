@@ -42,6 +42,7 @@ def main() -> None:
         if analysis.get(k):
             files |= {analysis[k]["file"], analysis[k]["poster"]}
     files |= {m["frame"] for m in analysis.get("moments", {}).get("items", []) if m.get("frame")}
+    files |= {f["frame"] for f in analysis.get("vision", {}).get("frames", []) if f.get("frame")}  # ecranul de procesare
     for d in (analysis.get("kit") or {}).get("calendar", []):
         files |= {x for x in [d.get("image"), *d.get("images", [])] if x}
     analysis.get("vision", {}).pop("prompt", None)

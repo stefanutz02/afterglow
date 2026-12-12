@@ -8,7 +8,7 @@ import { PageHead } from "@/components/PageHead";
 import { useLang } from "@/lib/i18n";
 import { useEvent } from "@/lib/event";
 import { useProjectLoad } from "@/lib/useProject";
-import { getAnalysis, getStatus, projectFile, startProcessing, TAG_LABELS, type Analysis, type Status } from "@/lib/api";
+import { getAnalysis, getStatus, isDemo, projectFile, startProcessing, TAG_LABELS, type Analysis, type Status } from "@/lib/api";
 import { BPM, CANDIDATES, DURATION, energy, moments } from "@/lib/demo";
 import { EnergyCurve } from "@/components/EnergyCurve";
 
@@ -18,7 +18,10 @@ const STEP_ENDS = [0.08, 0.3, 0.7, 0.82, 0.93, 1];
 const SIM_SECONDS = 14;
 // pasul de pe server → pasul afișat (0–5); mai mulți pași de server pot intra în același pas afișat
 const UI_STEP: Record<string, number> = { preprocess: 0, audio: 1, vision: 2, moments: 2, edit: 3, reel: 3, recap: 4, texts: 5 };
-const REAL_SECONDS = 171; // cât ar dura procesarea reală, pentru estimarea afișată
+const REAL_SECONDS = 171; // estimarea fixă, doar dacă serverul nu trimite `eta_s`
+// F12: în modul demo, pașii serverului sunt simulați pe datele reale ale proiectului Hackstage (secunde pe pas)
+const DEMO_STEPS = ["preprocess", "audio", "vision", "moments", "edit", "reel", "recap", "texts"];
+const DEMO_STEP_S = 2.2;
 
 /** Sortate după scor, dar întâi cel mai bun moment din fiecare clip: previzualizarea arată varietate. */
 function bestPerClipFirst<T extends { clip: string; hype: number }>(items: T[]): T[] {
@@ -32,6 +35,7 @@ export default function ProcessingPage() {
   const { t, lang } = useLang();
   const { clips } = useEvent();
   const [project, loaded] = useProjectLoad();
+  const demo = !!project && isDemo(project.id);
   const real = !!project?.clips.length;
   const [status, setStatus] = useState<Status | null>(null);
   const [sim, setSim] = useState(0); // 0–1 din partea simulată
@@ -42,7 +46,26 @@ export default function ProcessingPage() {
   // Polling la 1 s cât timp serverul lucrează; un proiect urcat dar nepornit e pornit de aici.
   // O cerere picată (Wi-Fi-ul sălii, restart de server) nu oprește urmărirea: reîncercăm ~1 minut.
   useEffect(() => {
-    if (!real) return;
+    if (!real || !demo) return;
+    // demo: aceeași interfață ca la o procesare reală, cu un status care avansează singur
+    const t0 = Date.now();
+    const id = setInterval(() => {
+      const x = (Date.now() - t0) / 1000 / DEMO_STEP_S;
+      const i = Math.min(DEMO_STEPS.length - 1, Math.floor(x));
+      const finished = x >= DEMO_STEPS.length;
+      const n = project?.clips.length ?? 0;
+      setStatus({
+        status: finished ? "done" : "processing", step: DEMO_STEPS[i], steps: DEMO_STEPS, progress: finished ? 1 : x - i,
+        message: i === 0 ? `${Math.ceil((x - i) * n)}/${n}` : i === 6 ? ["script", "voce", "mix", "subtitrări", "randare"][Math.floor((x - i) * 5)] : "", error: "",
+        elapsed_s: x * DEMO_STEP_S, queue: 0, eta_s: Math.max(0, (DEMO_STEPS.length - x) * DEMO_STEP_S),
+      });
+      if (finished) clearInterval(id);
+    }, 200);
+    return () => clearInterval(id);
+  }, [real, demo]);
+
+  useEffect(() => {
+    if (!real || demo) return;
     let stop = false;
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
     (async () => {
@@ -76,9 +99,26 @@ export default function ProcessingPage() {
   // Când analiza audio (F4) e gata, curba și BPM-ul vin din clipurile reale.
   const audioDone = !!status && (status.status === "done" || (status.steps.indexOf(status.step) > status.steps.indexOf("audio") && status.steps.includes("audio")));
   const finished = status?.status === "done";
+  const [full, setFull] = useState<Analysis | null>(null);
   useEffect(() => {
-    if (real && audioDone) getAnalysis(project.id).then(setAnalysis).catch(() => {});
-  }, [real, audioDone, finished]);
+    if (real && demo) getAnalysis(project.id).then(setFull).catch(() => {});
+    else if (real && audioDone) getAnalysis(project.id).then(setAnalysis).catch(() => {});
+  }, [real, demo, audioDone, finished]);
+  // demo: rezultatele apar pe rând, abia după ce pasul lor s-a „terminat”
+  const demoStep = status ? (status.status === "done" ? 99 : DEMO_STEPS.indexOf(status.step)) : -1;
+  useEffect(() => {
+    if (!demo || !full) return;
+    const after = (k: string) => demoStep > DEMO_STEPS.indexOf(k);
+    setAnalysis({
+      ...full,
+      audio: after("audio") ? full.audio : undefined,
+      vision: after("vision") ? full.vision : undefined,
+      moments: after("moments") ? full.moments : undefined,
+      reel: after("reel") ? full.reel : undefined,
+      recap: after("recap") ? full.recap : undefined,
+      kit: after("texts") ? full.kit : undefined,
+    });
+  }, [demo, full, demoStep]);
   const audio = analysis?.audio;
   const curve = audio && audio.timeline.energy.length > 1 ? audio.timeline.energy : energy;
   const drops = audio
@@ -115,7 +155,8 @@ export default function ProcessingPage() {
     // estimarea pentru pasul real vine din viteza de până acum; după el, estimarea fixă
     const realP = status.status === "processing" ? p / realEnd : 0;
     const stepLeft = realP > 0.05 ? (status.elapsed_s * (1 - realP)) / realP : (realEnd - p) * REAL_SECONDS;
-    remaining = Math.ceil(stepLeft + (1 - realEnd) * REAL_SECONDS);
+    // F11: estimarea serverului (din procesările trecute + viteza pasului curent); altfel cea locală
+    remaining = Math.ceil(status.eta_s ?? stepLeft + (1 - realEnd) * REAL_SECONDS);
   }
   const failed = real && status?.status === "error";
 
@@ -155,6 +196,11 @@ export default function ProcessingPage() {
         : real
           ? t.processing.steps[4][1].split(" · ")[0]
           : t.processing.steps[4][1],
+    analysis?.kit
+      ? t.processing.kitDone(analysis.kit.source === "gemini" ? "Gemini" : t.processing.localScore)
+      : status?.step === "texts" && status.status === "processing"
+        ? t.processing.writing
+        : t.processing.steps[5][1],
   ];
 
   return (
