@@ -37,3 +37,6 @@ projects/
 !frontend/public/diag-test.mp4
 
 .DS_Store
+# proiectul demo (F12): video-urile reale, copiate static
+!frontend/public/demo/project/out/
+!frontend/public/demo/project/out/*.mp4

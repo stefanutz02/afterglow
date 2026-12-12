@@ -22,8 +22,17 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] extends readonly (infer U)[] 
 export type StyleOverrides = Partial<Mutable<StyleSpec>>;
 
 /** Stilul editului: presetul (sau „auto”: îl alege Gemini), ce se schimbă peste el și descrierea liberă (doar pentru conținut). */
-export type EditStyle = { preset: "auto" | PresetId; overrides: StyleOverrides; brief: string };
-export const DEFAULT_STYLE: EditStyle = { preset: "auto", overrides: {}, brief: "" };
+export type EditStyle = {
+  preset: "auto" | PresetId;
+  overrides: StyleOverrides;
+  brief: string;
+  /** durata reel/recap în secunde; 0 = automat (~18 s). Limitată de cel mai lung clip (o singură pistă audio) */
+  length?: number;
+  /** „Made with Afterglow AI” arsă în video */
+  ai_label?: boolean;
+};
+export const DEFAULT_STYLE: EditStyle = { preset: "auto", overrides: {}, brief: "", length: 0, ai_label: true };
+export const LENGTH_OPTIONS = [0, 15, 30, 45, 60] as const;
 
 export type ProjectInput = {
   name: string;
@@ -88,12 +97,27 @@ export const getHealth = () => request<Record<string, unknown>>("/health");
 export const getDiagnostics = () => request<Diagnostics>("/diagnostics");
 
 export const createProject = (data: ProjectInput) => request<Project>("/projects", { method: "POST", body: JSON.stringify(data) });
-export const getProject = (id: string) => request<Project>(`/projects/${encodeURIComponent(id)}`);
+export const getProject = (id: string) => (isDemo(id) ? demoJson<Project>("project.json") : request<Project>(`/projects/${encodeURIComponent(id)}`));
 export const deleteProject = (id: string) => request<void>(`/projects/${encodeURIComponent(id)}`, { method: "DELETE" });
 export const deleteClip = (projectId: string, clipId: string) => request<void>(`/projects/${projectId}/clips/${clipId}`, { method: "DELETE" });
 
 export const fileUrl = (path: string) => `${API_URL}${path}`;
-export const projectFile = (projectId: string, rel: string) => `${API_URL}/api/projects/${projectId}/files/${rel}`;
+export const projectFile = (projectId: string, rel: string) =>
+  isDemo(projectId) ? `${DEMO_BASE}/${rel}` : `${API_URL}/api/projects/${projectId}/files/${rel}`;
+
+// ---------- F12: modul demo ----------
+// Un proiect HACKSTAGE procesat de pipeline-ul real, copiat static (scripts/demo-snapshot.sh): se încarcă instant
+// și merge chiar dacă serverul sau Wi-Fi-ul sălii cad în timpul pitch-ului. Se schimbă doar citirea, ecranele sunt aceleași.
+export const DEMO_ID = "demo";
+const DEMO_BASE = "/demo/project";
+export const isDemo = (id?: string | null) => id === DEMO_ID;
+const demoJson = <T,>(name: string) =>
+  fetch(`${DEMO_BASE}/${name}`).then((r) => {
+    if (!r.ok) throw new ApiError(r.status, "");
+    return r.json() as Promise<T>;
+  });
+const demoOnly = () => Promise.reject(new ApiError(409, "Proiectul demo nu se poate modifica. Creează un eveniment ca să încerci cu clipurile tale."));
+const DEMO_STATUS: Status = { status: "done", step: "texts", steps: [], progress: 1, message: "", error: "", elapsed_s: 0, queue: 0 };
 
 export type Status = {
   status: "created" | "uploaded" | "queued" | "processing" | "done" | "error";
@@ -104,6 +128,10 @@ export type Status = {
   error: string;
   elapsed_s: number;
   queue: number;
+  /** secunde rămase, estimate din procesările trecute (F11) */
+  eta_s?: number | null;
+  /** pașii pe care îi face jobul curent (o reeditare sare peste analiză) */
+  planned?: string[];
 };
 
 export type PreparedClip = {
@@ -278,10 +306,39 @@ export type Analysis = {
   reel?: Reel;
   recap?: Recap;
   vision?: { frames: FrameVision[]; model: string; gemini: number; local: number; cached: number; requests: number; errors: string[]; seconds: number };
+  kit?: Kit;
   timings?: Record<string, number>;
 };
 
-export const startProcessing = (id: string) => request<Status>(`/projects/${id}/process`, { method: "POST" });
+/** F9: textele pentru rețele și calendarul pe 7 zile. Structura o decide codul, textele Gemini. */
+export type KitPost = { text: string; hashtags: string[]; title?: string; video: "reel" | "recap"; limit: number };
+export type KitDay = {
+  date: string;
+  day: string;
+  n: number;
+  asset: "reel" | "recap" | "peak" | "carousel" | "crowd" | "story" | "tickets" | "thanks";
+  where: string;
+  time: string;
+  what: string;
+  moment: string | null;
+  image: string | null;
+  images: string[];
+  tickets: boolean;
+  link?: string;
+  title: string;
+  text: string;
+};
+export type Kit = {
+  source: "gemini" | "local";
+  error?: string;
+  tone: (typeof TONES)[number];
+  language: "ro" | "en";
+  posts: { tiktok: KitPost; reels: KitPost; shorts: KitPost };
+  calendar: KitDay[];
+  seconds: number;
+};
+
+export const startProcessing = (id: string) => (isDemo(id) ? Promise.resolve(DEMO_STATUS) : request<Status>(`/projects/${id}/process`, { method: "POST" }));
 /** „Editează din nou”: salvează stilul; serverul reface doar editul AI, reel-ul și recap-ul. */
 export type QuickPreview = {
   file: string;
@@ -297,11 +354,15 @@ export type QuickPreview = {
   spec: Record<string, unknown>;
 };
 /** „Previzualizare rapidă”: primele 6 s la 360p, cu stilul din formular; proiectul nu se schimbă. */
-export const quickPreview = (id: string, style: EditStyle) => request<QuickPreview>(`/projects/${id}/preview`, { method: "POST", body: JSON.stringify(style) });
+export const quickPreview = (id: string, style: EditStyle): Promise<QuickPreview> => isDemo(id) ? demoOnly() : request<QuickPreview>(`/projects/${id}/preview`, { method: "POST", body: JSON.stringify(style) });
 
-export const reedit = (id: string, style: EditStyle) => request<Status>(`/projects/${id}/edit`, { method: "POST", body: JSON.stringify(style) });
-export const getStatus = (id: string) => request<Status>(`/projects/${id}/status`);
-export const getAnalysis = (id: string) => request<Analysis>(`/projects/${id}/analysis`);
+export const reedit = (id: string, style: EditStyle): Promise<Status> =>
+  isDemo(id) ? demoOnly() : request<Status>(`/projects/${id}/edit`, { method: "POST", body: JSON.stringify(style) });
+/** F9 / F14: rescrie textele și calendarul, opțional cu alt ton (video-urile rămân). */
+export const rewriteTexts = (id: string, tone?: (typeof TONES)[number]): Promise<Status> =>
+  isDemo(id) ? demoOnly() : request<Status>(`/projects/${id}/texts`, { method: "POST", body: JSON.stringify({ tone: tone ?? null }) });
+export const getStatus = (id: string) => (isDemo(id) ? Promise.resolve(DEMO_STATUS) : request<Status>(`/projects/${id}/status`));
+export const getAnalysis = (id: string) => (isDemo(id) ? demoJson<Analysis>("analysis.json") : request<Analysis>(`/projects/${id}/analysis`));
 
 /** Pornește procesarea și așteaptă să termine; `onTick` primește statusul la fiecare secundă. */
 export async function processAndWait(id: string, onTick: (s: Status) => void = () => {}, timeoutS = 600): Promise<Status> {

@@ -1,26 +1,26 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getProject, type Project } from "./api";
+import { DEMO_ID, getProject, isDemo, type Project } from "./api";
 
 const KEY = "ag-project";
 
-export const rememberProject = (id: string) => localStorage.setItem(KEY, id);
+export const rememberProject = (id: string) => !isDemo(id) && localStorage.setItem(KEY, id);
 
-/** Proiectul din ?id= (sau ultimul creat în browserul ăsta) + dacă s-a terminat încărcarea. Fără proiect, ecranele rămân pe demo. */
+/** Proiectul din ?id= (sau ultimul creat în browserul ăsta) + dacă s-a terminat încărcarea.
+ *  Fără proiect (sau cu `?id=demo`), ecranele arată proiectul demo Hackstage, procesat real și copiat static (F12). */
 export function useProjectLoad(): [Project | null, boolean] {
   const [project, setProject] = useState<Project | null>(null);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
-    const id = new URLSearchParams(location.search).get("id") ?? localStorage.getItem(KEY);
-    if (!id) return setLoaded(true);
+    const id = new URLSearchParams(location.search).get("id") ?? localStorage.getItem(KEY) ?? DEMO_ID;
     getProject(id)
       .then((p) => {
         setProject(p);
         rememberProject(p.id);
       })
-      .catch(() => {}) // proiect șters sau API oprit: rămânem pe demo
+      .catch(() => (isDemo(id) ? undefined : getProject(DEMO_ID).then(setProject).catch(() => {}))) // proiect șters sau API oprit: demo
       .finally(() => setLoaded(true));
   }, []);
 

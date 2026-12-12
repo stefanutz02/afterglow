@@ -97,6 +97,7 @@ def schedule(project: dict, lang: str, moments: list[dict], has_recap: bool) -> 
     crowd = next((m for m in good if {"crowd", "hands_up", "people"} & set(m["tags"]) and m is not peak), None)
     crowd = crowd or next((m for m in good if m is not peak), peak)
     story = next((m for m in good if m is not peak and m is not crowd), crowd)
+    last = next((m for m in good if m not in (peak, crowd, story)), peak)  # ziua 7: alt cadru decât restul săptămânii
     carousel = []
     for m in good:  # cele mai bune 5, din clipuri diferite cât se poate
         if all(c["clip"] != m["clip"] for c in carousel):
@@ -108,7 +109,7 @@ def schedule(project: dict, lang: str, moments: list[dict], has_recap: bool) -> 
         asset = p["asset"]
         if asset == "recap" and not has_recap:
             asset = "reel"
-        m = {"peak": peak, "crowd": crowd, "story": story, "tickets": peak}.get(asset)
+        m = {"peak": peak, "crowd": crowd, "story": story, "tickets": last}.get(asset)
         tickets = asset == "tickets" and bool(project.get("tickets"))
         days.append({
             "date": d.isoformat(), "day": WEEKDAYS[lang][d.weekday()], "n": d.day,
@@ -165,7 +166,8 @@ def write(project: dict, lang: str, moments: list[dict], has_recap: bool, tone: 
         "shots": shot_words(moments),
         "plan": "\n".join(f"{i + 1}. {d['day']} {d['time']}, {d['where']}: {d['what']}" for i, d in enumerate(days)),
     }
-    base = [slug(project["name"])] + ([slug(project["city"])] if project.get("city") else [])
+    city = (project.get("city") or "").split(",")[0].strip()  # „București, HALO Events” → #bucuresti
+    base = [slug(project["name"])] + ([slug(city)] if city else [])
     source, error = "local", ""
     text = fallback(project, lang, days)
     if vision.has_key():
