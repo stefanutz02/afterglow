@@ -5,7 +5,8 @@ import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useLang, Rich } from "@/lib/i18n";
 import { useProject } from "@/lib/useProject";
-import { getAnalysis, projectFile } from "@/lib/api";
+import { DEFAULT_STYLE, getAnalysis, getStatus, projectFile, reedit, type Analysis, type EditStyle } from "@/lib/api";
+import { EditStyleForm } from "@/components/EditStyle";
 import { BPM, byScore, CANDIDATES, CUTS, DURATION, energy, fmt, moments, recapLines } from "@/lib/demo";
 import { EnergyCurve } from "@/components/EnergyCurve";
 import { Segmented } from "@/components/Segmented";
@@ -21,17 +22,23 @@ export default function ResultPage() {
   const [reel, setReel] = useState<{ src: string; poster: string } | null>(null);
   const [recap, setRecap] = useState<{ src: string; poster: string } | null>(null);
 
-  // F7: reel-ul real, dacă proiectul are unul; restul ecranului rămâne pe demo până la F10
-  useEffect(() => {
-    if (!project) return;
-    getAnalysis(project.id)
+  const [edit, setEdit] = useState<Analysis["edit"] | null>(null);
+
+  // reel-ul și recap-ul reale; `?v=` schimbă adresa după „Editează din nou”, ca browserul să nu țină varianta veche
+  const load = (id: string) =>
+    getAnalysis(id)
       .then((a) => {
-        if (a.recap) setRecap({ src: projectFile(project.id, a.recap.file), poster: projectFile(project.id, a.recap.poster) });
+        const v = a.edit?.version ?? 0;
+        const file = (f: string) => `${projectFile(id, f)}?v=${v}`;
+        setEdit(a.edit ?? null);
+        if (a.recap) setRecap({ src: file(a.recap.file), poster: file(a.recap.poster) });
         if (!a.reel) return;
-        setReel({ src: projectFile(project.id, a.reel.file), poster: projectFile(project.id, a.reel.poster) });
-        setTab(0);
+        setReel({ src: file(a.reel.file), poster: file(a.reel.poster) });
       })
       .catch(() => {});
+  useEffect(() => {
+    if (!project) return;
+    load(project.id).then(() => setTab(0));
   }, [project]);
   const [active, setActive] = useState<string | null>(null);
   const eventName = project?.name ?? "HACKSTAGE 2026 · Ziua 1";
@@ -65,6 +72,7 @@ export default function ResultPage() {
         </Item>
 
         <div className="grid content-start gap-6">
+          {project && edit && <RedoPanel projectId={project.id} edit={edit} initial={project.edit_style} onDone={() => load(project.id)} />}
           <Item className="glass rounded-[28px] p-6 sm:p-9">
             <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
               <div>
@@ -125,6 +133,70 @@ export default function ResultPage() {
   );
 }
 
+/** Ideea editorului AI și „Editează din nou”: alt stil, același material, fără reanaliză. */
+function RedoPanel({ projectId, edit, initial, onDone }: { projectId: string; edit: NonNullable<Analysis["edit"]>; initial?: EditStyle; onDone: () => void }) {
+  const { t } = useLang();
+  const [open, setOpen] = useState(false);
+  const [style, setStyle] = useState<EditStyle>({ ...DEFAULT_STYLE, ...(initial ?? {}), ...(edit.style ?? {}) });
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState("");
+
+  async function redo() {
+    setError("");
+    setBusy(t.style.redoing);
+    try {
+      let s = await reedit(projectId, style);
+      while (s.status === "queued" || s.status === "processing") {
+        setBusy(`${t.style.redoing} ${s.step === "edit" ? "" : s.step === "reel" ? "· reel" : "· recap"} ${Math.round(s.progress * 100)}%`);
+        await new Promise((r) => setTimeout(r, 1000));
+        s = await getStatus(projectId);
+      }
+      onDone(); // și la eroare: reel-ul nou poate fi deja gata (eroarea poate fi doar la recap)
+      if (s.status === "error") throw new Error(s.error);
+      setOpen(false);
+    } catch (e) {
+      setError(e instanceof Error && e.message ? e.message : t.style.redoFailed);
+    }
+    setBusy(null);
+  }
+
+  return (
+    <Item className="glass rounded-[28px] p-6 sm:p-9">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <p className="kicker">
+            {edit.source === "gemini" ? t.style.concept : t.style.algo} · {t.style.grades[edit.grade] ?? edit.grade} · {t.style.fonts[edit.font] ?? edit.font}
+          </p>
+          <p className="mt-3 max-w-[60ch] text-[1.02rem] leading-relaxed">{edit.concept}</p>
+          <p className="mt-2 text-[0.82rem] text-muted">
+            {edit.cuts.length} {t.result.cuts} · {edit.texts.length} text · {t.ai.generated}
+          </p>
+        </div>
+        <button type="button" className="btn btn-ghost shrink-0" onClick={() => setOpen(!open)} disabled={!!busy}>
+          {t.style.redo} {open ? "↑" : "↓"}
+        </button>
+      </div>
+      {open && (
+        <div className="mt-7">
+          <EditStyleForm value={style} onChange={setStyle} />
+          <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center">
+            <button type="button" className="btn btn-primary" onClick={redo} disabled={!!busy}>
+              {busy ?? t.style.redo} {!busy && <span className="arrow">→</span>}
+            </button>
+            <span className="text-[0.82rem] text-muted">{t.style.redoHint}</span>
+          </div>
+        </div>
+      )}
+      {busy && !open && <p className="mt-4 text-sm text-amber">{busy}</p>}
+      {error && (
+        <p className="mt-4 text-sm text-coral" role="alert">
+          {error}
+        </p>
+      )}
+    </Item>
+  );
+}
+
 /** Previzualizare: până la randarea reală, trece prin momentele alese pe ritmul reel-ului. */
 function Player({ tab, eventName, reel }: { tab: number; eventName: string; reel: { src: string; poster: string } | null }) {
   const { t, lang } = useLang();
@@ -153,7 +225,7 @@ function Player({ tab, eventName, reel }: { tab: number; eventName: string; reel
     return (
       <div className="relative mt-4 aspect-[9/16] w-full overflow-hidden rounded-[30px] border border-white/10 bg-black shadow-[0_40px_100px_-30px_rgb(255_90_54/.3)] lg:max-h-[700px]">
         <video key={reel.src} src={reel.src} poster={reel.poster} controls playsInline preload="metadata" className="absolute inset-0 h-full w-full object-cover" />
-        <a href={`${reel.src}?download=1`} className="chip absolute top-4 right-4 !text-[0.8rem]">
+        <a href={`${reel.src}${reel.src.includes("?") ? "&" : "?"}download=1`} className="chip absolute top-4 right-4 !text-[0.8rem]">
           ↓ {t.result.download}
         </a>
       </div>

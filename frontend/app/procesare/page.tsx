@@ -15,7 +15,7 @@ import { EnergyCurve } from "@/components/EnergyCurve";
 const STEP_ENDS = [0.08, 0.3, 0.7, 0.82, 0.93, 1];
 const SIM_SECONDS = 14;
 // pasul de pe server → pasul afișat (0–5); mai mulți pași de server pot intra în același pas afișat
-const UI_STEP: Record<string, number> = { preprocess: 0, audio: 1, vision: 2, moments: 2, reel: 3, recap: 4, texts: 5 };
+const UI_STEP: Record<string, number> = { preprocess: 0, audio: 1, vision: 2, moments: 2, edit: 3, reel: 3, recap: 4, texts: 5 };
 const REAL_SECONDS = 171; // cât ar dura procesarea reală, pentru estimarea afișată
 
 /** Sortate după scor, dar întâi cel mai bun moment din fiecare clip: previzualizarea arată varietate. */
@@ -140,8 +140,10 @@ export default function ProcessingPage() {
           ? t.processing.steps[2][1]
           : `${Math.round(curveP * CANDIDATES)} / ${CANDIDATES} · ${t.processing.steps[2][1]}`,
     reel
-      ? `hype reel ${Math.round(reel.real_duration)} s · ${reel.cuts.length} ${t.result.cuts}`
-      : status?.step === "reel" && status.status === "processing"
+      ? `hype reel ${Math.round(reel.real_duration)} s · ${reel.cuts.length} ${t.result.cuts}${reel.source === "gemini" ? " · editor AI" : ""}`
+      : status?.step === "edit" && status.status === "processing"
+        ? t.processing.aiEditing
+        : status?.step === "reel" && status.status === "processing"
         ? `hype reel · ${Math.round(status.progress * 100)}%`
         : t.processing.steps[3][1],
     recap

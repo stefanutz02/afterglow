@@ -6,12 +6,12 @@ import { motion } from "motion/react";
 import { useLang, Rich } from "@/lib/i18n";
 import {
   API_URL, ApiError, createProject, deleteClip, deleteProject, fileUrl, getAnalysis, getDiagnostics, getHealth, getProject, processAndWait, projectFile,
-  startProcessing, TAG_LABELS, uploadClip, type AudioClip, type FrameVision, type Moment, type Recap, type Reel, type Diagnostics, type PreparedClip, type ProjectInput, type ServerClip, type Status,
+  getStatus, reedit, DEFAULT_STYLE, startProcessing, TAG_LABELS, uploadClip, type AudioClip, type FrameVision, type Moment, type Recap, type Reel, type Diagnostics, type PreparedClip, type ProjectInput, type ServerClip, type Status,
 } from "@/lib/api";
 import { Stagger, Item } from "@/components/Stagger";
 import { EnergyCurve } from "@/components/EnergyCurve";
 
-const TESTS = ["health", "f1create", "f1get", "f1invalid", "f1missing", "f3empty", "f2txt", "f2corrupt", "f2upload", "f2thumb", "f3run", "f3files", "f4audio", "f5vision", "f6moments", "f7reel", "f8recap", "f2delete", "cleanup"] as const;
+const TESTS = ["health", "f1create", "f1get", "f1invalid", "f1missing", "f3empty", "f2txt", "f2corrupt", "f2upload", "f2thumb", "f3run", "f3files", "f4audio", "f5vision", "f6moments", "f7reel", "f7edit", "f8recap", "f7redo", "f2delete", "cleanup"] as const;
 type TestId = (typeof TESTS)[number];
 type TestState = { status: "pending" | "running" | "ok" | "fail"; ms?: number; detail?: string };
 
@@ -159,6 +159,35 @@ export default function DiagnosticPage() {
         const res = await fetch(projectFile(need(ctx.id), r.file), { method: "HEAD" });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return `${r.real_duration} s · ${r.cuts.length} tăieturi · max ${Math.round(off * 1000)} ms de beat · ${mb(r.bytes)} · randat în ${r.seconds} s`;
+      },
+      // editorul AI: cu cheie, montajul trebuie să vină de la Gemini; tăieturile tot pe beat, textele în clip
+      f7edit: async () => {
+        const a = await getAnalysis(need(ctx.id));
+        const e = a.edit;
+        if (!e) throw new Error("planul editorului lipsește");
+        const keyOn = !!(await getDiagnostics()).config.gemini_key;
+        if (keyOn && e.source !== "gemini") throw new Error(e.error || "cheia e setată, dar editul nu e de la Gemini");
+        const late = e.texts.find((x) => x.end > e.duration + 0.05 || x.start >= x.end);
+        if (late) throw new Error(`textul „${late.text}” e în afara clipului`);
+        const fx = e.cuts.flatMap((c) => c.fx);
+        return `${e.source} · ${e.cuts.length} cadre · ${e.texts.length} texte · look ${e.grade} · font ${e.font} · ${fx.length ? fx.join(", ") : "fără efecte"}`;
+      },
+      // „Editează din nou”: alt stil, aceeași analiză; look-ul și fontul cerute trebuie să ajungă în video
+      f7redo: async () => {
+        const before = (await getAnalysis(need(ctx.id))).edit?.version ?? 0;
+        let s = await reedit(need(ctx.id), { ...DEFAULT_STYLE, brief: "Lent și elegant, alb-negru.", grade: "mono", font: "bebas", text: ["fade"] });
+        while (s.status === "queued" || s.status === "processing") {
+          await new Promise((r) => setTimeout(r, 1000));
+          s = await getStatus(need(ctx.id));
+        }
+        if (s.status === "error") throw new Error(s.error);
+        const a = await getAnalysis(need(ctx.id));
+        const e = a.edit!;
+        if (e.version !== before + 1) throw new Error(`versiunea ${e.version}, trebuia ${before + 1}`);
+        if (e.grade !== "mono" || e.font !== "bebas") throw new Error(`look ${e.grade}, font ${e.font}`);
+        if (e.texts.some((x) => x.animation !== "fade")) throw new Error("o animație de text nepermisă");
+        if (Math.abs(a.reel!.real_duration - e.duration) > 0.15 || !a.recap) throw new Error("reel-ul sau recap-ul nu s-au refăcut");
+        return `v${e.version} · mono + Bebas · ${e.cuts.length} cadre · ${e.source} · ${a.reel!.seconds + (a.recap?.seconds ?? 0)} s randare`;
       },
       // recap-ul: același montaj, cu voce; subtitrările vin din whisper, pe aceeași durată ca reel-ul
       f8recap: async () => {
@@ -586,22 +615,22 @@ function ReelView({ projectId, reel }: { projectId: string; reel: Reel }) {
         </p>
         <ol className="mt-3 space-y-1 text-[0.8rem]">
           {reel.cuts.map((c) => (
-            <li key={c.at} className="num grid grid-cols-[3.4rem_3.2rem_4rem_1fr_2.4rem] gap-2 text-muted">
+            <li key={c.at} className="num grid grid-cols-[3.4rem_3.2rem_6rem_1fr_2.4rem] gap-2 text-muted">
               <span className="text-ink">{c.at.toFixed(2)}</span>
               <span>+{c.duration.toFixed(2)}</span>
-              <span className={c.role === "opener" || c.role === "closer" ? "text-amber" : ""}>
-                {c.role}
-                {c.flash ? " ⚡" : ""}
+              <span className={c.fx?.length ? "text-amber" : ""}>
+                {c.motion}
+                {c.speed !== 1 ? ` ×${c.speed}` : ""}
               </span>
               <span className="truncate">
-                {c.transition !== "none" && c.transition !== "hard" ? `${c.transition} → ` : ""}
-                {c.name} @ {c.src.toFixed(1)} s
+                {c.transition !== "none" && c.transition !== "cut" ? `${c.transition} → ` : ""}
+                {c.name} @ {c.src.toFixed(1)} s{c.fx?.length ? ` · ${c.fx.join(", ")}` : ""}
               </span>
               <span className="text-right text-amber">{c.hype.toFixed(1)}</span>
             </li>
           ))}
           {reel.card && (
-            <li className="num grid grid-cols-[3.4rem_3.2rem_4rem_1fr_2.4rem] gap-2 text-muted">
+            <li className="num grid grid-cols-[3.4rem_3.2rem_6rem_1fr_2.4rem] gap-2 text-muted">
               <span className="text-ink">{reel.card.at.toFixed(2)}</span>
               <span>+{reel.card.duration.toFixed(2)}</span>
               <span className="text-amber">final</span>

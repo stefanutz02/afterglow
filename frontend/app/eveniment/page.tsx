@@ -6,6 +6,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useLang, Rich } from "@/lib/i18n";
 import { useEvent, type Clip, type EventForm } from "@/lib/event";
 import { clips as demoClips, fmt } from "@/lib/demo";
+import { EditStyleForm } from "@/components/EditStyle";
 import { Segmented } from "@/components/Segmented";
 import { Stagger, Item } from "@/components/Stagger";
 import { ApiError, createProject, deleteClip, LANGUAGES, MAX_CLIP_MB, THEMES, TONES, uploadClip } from "@/lib/api";
@@ -129,6 +130,7 @@ export default function EventPage() {
           language: LANGUAGES[form.language],
           tone: TONES[form.tone],
           theme: THEMES[form.theme],
+          edit_style: form.style,
         });
         id = project.id;
         setProjectId(id);
@@ -339,6 +341,14 @@ export default function EventPage() {
               </motion.ul>
             )}
           </AnimatePresence>
+        </Item>
+
+        <Item className="glass rounded-[28px] p-6 sm:p-9 lg:col-span-2">
+          <h2 className="font-[family-name:var(--font-display)] text-xl font-semibold">{t.style.title}</h2>
+          <p className="mt-2 max-w-[62ch] text-[0.92rem] text-muted">{t.style.hint}</p>
+          <div className="mt-6">
+            <EditStyleForm value={form.style} onChange={(v) => setForm({ ...form, style: v })} />
+          </div>
         </Item>
       </Stagger>
 

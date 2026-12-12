@@ -6,6 +6,32 @@ export const TONES = ["energic", "elegant", "amuzant"] as const;
 export const THEMES = ["atmosfera", "nostalgie", "anunt"] as const;
 export const MAX_CLIP_MB = 500;
 
+/** Vocabularul editorului AI (identic cu backend/editor.py). „cut”, „static”, „normal” sunt mereu permise. */
+export const STYLE_OPTIONS = {
+  grades: ["afterglow", "neon", "cinematic", "film", "mono", "clean"],
+  fonts: ["bricolage", "anton", "bebas", "montserrat", "archivo", "space", "playfair", "caveat"],
+  lists: {
+    transitions: ["whip", "zoom", "flash", "fade_black", "blur", "slide", "circle", "pixelize", "dissolve"],
+    motions: ["zoom_pulse", "push_in", "pull_out", "punch_in"],
+    fx: ["flash", "shake", "rgb_split", "glitch"],
+    speeds: ["slow", "fast"],
+    text: ["pop", "typewriter", "slide_up", "fade", "word_by_word", "zoom_out", "glitch"],
+  },
+} as const;
+
+/** Cum vrea organizatorul editul. Listele goale = editorul AI poate folosi orice. */
+export type EditStyle = {
+  brief: string;
+  grade: "auto" | (typeof STYLE_OPTIONS.grades)[number];
+  font: "auto" | (typeof STYLE_OPTIONS.fonts)[number];
+  transitions: string[];
+  motions: string[];
+  fx: string[];
+  speeds: string[];
+  text: string[];
+};
+export const DEFAULT_STYLE: EditStyle = { brief: "", grade: "auto", font: "auto", transitions: [], motions: [], fx: [], speeds: [], text: [] };
+
 export type ProjectInput = {
   name: string;
   artist: string;
@@ -15,6 +41,7 @@ export type ProjectInput = {
   language: (typeof LANGUAGES)[number];
   tone: (typeof TONES)[number];
   theme: (typeof THEMES)[number];
+  edit_style?: EditStyle;
 };
 
 export type ServerClip = {
@@ -170,7 +197,7 @@ export type Reel = {
   cuts: {
     at: number;
     duration: number;
-    role: "opener" | "wide" | "people" | "closer";
+    role: string;
     moment: string;
     clip: string;
     name: string;
@@ -179,12 +206,25 @@ export type Reel = {
     tags: string[];
     flash: boolean;
     /** tranziția spre bucata asta, terminată fix pe beat */
-    transition: "none" | "hard" | "smoothleft" | "smoothright" | "smoothup" | "smoothdown" | "zoomin";
+    transition: string;
+    motion: string;
+    fx: string[];
+    speed: number;
+    drop?: boolean;
   }[];
+  /** cine a decis montajul: editorul AI (Gemini) sau algoritmul de rezervă */
+  source: "gemini" | "algoritm";
+  error?: string;
+  concept: string;
+  style: EditStyle;
+  grade: string;
+  font: string;
+  version: number;
+  texts: { text: string; start: number; end: number; position: string; animation: string; size: string; accent: string }[];
   tempo: number;
   beats: number[];
   /** finalul de 2 s (eveniment + bilete), doar la reel-uri de cel puțin 10 s */
-  card: { at: number; duration: number; clip: string; src: number } | null;
+  card: { at: number; duration: number; clip: string; src: number; line?: string } | null;
 };
 
 export type RecapLine = { start: number; end: number; text: string };
@@ -228,6 +268,7 @@ export type Analysis = {
     weights: { audio: number; visual: number; drop_bonus: number };
     seconds: number;
   };
+  edit?: Omit<Reel, "file" | "poster" | "width" | "height" | "fps" | "has_audio" | "real_duration" | "bytes">;
   reel?: Reel;
   recap?: Recap;
   vision?: { frames: FrameVision[]; model: string; gemini: number; local: number; cached: number; requests: number; errors: string[]; seconds: number };
@@ -235,6 +276,8 @@ export type Analysis = {
 };
 
 export const startProcessing = (id: string) => request<Status>(`/projects/${id}/process`, { method: "POST" });
+/** „Editează din nou”: salvează stilul; serverul reface doar editul AI, reel-ul și recap-ul. */
+export const reedit = (id: string, style: EditStyle) => request<Status>(`/projects/${id}/edit`, { method: "POST", body: JSON.stringify(style) });
 export const getStatus = (id: string) => request<Status>(`/projects/${id}/status`);
 export const getAnalysis = (id: string) => request<Analysis>(`/projects/${id}/analysis`);
 

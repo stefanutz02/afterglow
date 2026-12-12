@@ -10,6 +10,7 @@ import json
 import os
 import re
 import subprocess
+import time
 import urllib.request
 from pathlib import Path
 
@@ -141,8 +142,18 @@ def _edge(text: str, lang: str, out: Path) -> str:
     import edge_tts
 
     voice = os.getenv(f"EDGE_VOICE_{lang.upper()}") or EDGE_VOICES[lang]
-    asyncio.run(edge_tts.Communicate(text, voice, rate="+6%").save(str(out)))
-    return voice
+    for attempt in range(3):  # serviciul gratuit închide uneori conexiunea (limită de cereri): reîncercăm
+        try:
+            asyncio.run(edge_tts.Communicate(text, voice, rate="+6%").save(str(out)))
+            if out.exists() and out.stat().st_size > 0:
+                return voice
+        except Exception:  # noqa: BLE001
+            if attempt == 2:
+                out.unlink(missing_ok=True)
+                raise
+        time.sleep(2 * (attempt + 1))
+    out.unlink(missing_ok=True)
+    raise RecapError("edge-tts a trimis un fișier gol")
 
 
 def speak(text: str, lang: str, folder: Path) -> tuple[Path, str, str]:
@@ -271,10 +282,10 @@ def groups(words: list[dict]) -> list[list[dict]]:
     return out
 
 
-def subtitle_events(words: list[dict], ts, W: int, H: int, family: str) -> tuple[list[str], list[str]]:
-    style = [
-        f"Style: Sub,{family},62,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,1,0,0,0,100,100,0,0,1,5,2,5,40,40,0,1",
-    ]
+def subtitle_events(words: list[dict], ts, W: int, H: int, font_key: str, accent: str = "&H0047B5FF&") -> tuple[list[str], list[str]]:
+    import editor
+
+    style = [editor.ass_style("Sub", font_key, 62, "&H00FFFFFF", "&H00000000", 5)]
     events = []
     gs = groups(words)
     for gi, g in enumerate(gs):
@@ -291,7 +302,7 @@ def subtitle_events(words: list[dict], ts, W: int, H: int, family: str) -> tuple
             for k, x in enumerate(g):
                 txt = x["text"].replace("{", "(").replace("}", ")")
                 if k == wi:  # cuvântul spus acum: amber, puțin mai mare, cu pop scurt
-                    parts.append(f"{{\\c&H0047B5FF&\\fscx118\\fscy118\\t(0,90,\\fscx108\\fscy108)}}{txt}{{\\c&H00FFFFFF&\\fscx100\\fscy100}}")
+                    parts.append(f"{{\\c{accent}\\fscx118\\fscy118\\t(0,90,\\fscx108\\fscy108)}}{txt}{{\\c&H00FFFFFF&\\fscx100\\fscy100}}")
                 else:
                     parts.append(txt)
             pop = "\\fscx92\\fscy92\\t(0,80,\\fscx100\\fscy100)" if wi == 0 else ""

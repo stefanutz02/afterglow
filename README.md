@@ -8,18 +8,18 @@ Uneltele de clipuri existente aleg momentele după ce se *vorbește*. La un conc
 
 Făcut de [Era Innovations](https://erainnovations.ro) la Hackstage.ai 2026.
 
-**Versiunea curentă: 0.12.0** · istoricul complet în `CHANGELOG.md`.
+**Versiunea curentă: 0.13.0** · istoricul complet în `CHANGELOG.md`.
 
-## Screenshot-uri (v0.12.0)
+## Screenshot-uri (v0.13.0)
 
 | Prima pagină | Eveniment + upload |
 |---|---|
-| ![Prima pagină](screenshots/v0.12.0/00-landing.png) | ![Eveniment](screenshots/v0.12.0/01-eveniment.png) |
+| ![Prima pagină](screenshots/v0.13.0/00-landing.png) | ![Eveniment](screenshots/v0.13.0/01-eveniment.png) |
 | **Procesare live** | **Rezultat** |
-| ![Procesare](screenshots/v0.12.0/02-procesare.png) | ![Rezultat](screenshots/v0.12.0/03-rezultat.png) |
+| ![Procesare](screenshots/v0.13.0/02-procesare.png) | ![Rezultat](screenshots/v0.13.0/03-rezultat.png) |
 | **Kit de postare** | **Pe telefon** |
-| ![Kit](screenshots/v0.12.0/04-kit.png) | ![Mobil](screenshots/v0.12.0/05-mobil-rezultat.png) |
-| ![Diagnostic](screenshots/v0.12.0/06-diagnostic.png) | |
+| ![Kit](screenshots/v0.13.0/04-kit.png) | ![Mobil](screenshots/v0.13.0/05-mobil-rezultat.png) |
+| ![Diagnostic](screenshots/v0.13.0/06-diagnostic.png) | |
 
 ## Structura
 
@@ -74,7 +74,7 @@ Pentru frontend-ul local legat de API-ul local: `NEXT_PUBLIC_API_URL=http://loca
 | Rută | Ce face |
 |---|---|
 | `GET /api/health` | starea serverului: versiune, FFmpeg, `DATA_DIR` |
-| `POST /api/projects` | creează evenimentul (F1): `name` (obligatoriu), `artist`, `date`, `city`, `tickets`, `language` (`ro`/`en`/`both`), `tone` (`energic`/`elegant`/`amuzant`), `theme` (`atmosfera`/`nostalgie`/`anunt`: ideea clipului) |
+| `POST /api/projects` | creează evenimentul (F1): `name` (obligatoriu), `artist`, `date`, `city`, `tickets`, `language` (`ro`/`en`/`both`), `tone` (`energic`/`elegant`/`amuzant`), `theme` (`atmosfera`/`nostalgie`/`anunt`: ideea clipului), `edit_style` (stilul editului, vezi mai jos) |
 | `GET /api/projects/{id}` | evenimentul salvat, cu clipurile lui |
 | `DELETE /api/projects/{id}` | șterge proiectul și fișierele lui |
 | `POST /api/projects/{id}/clips` | urcă un clip (F2, multipart `file`): MP4/MOV, max 60 s, 500 MB, 10 pe proiect |
@@ -84,11 +84,15 @@ Pentru frontend-ul local legat de API-ul local: `NEXT_PUBLIC_API_URL=http://loca
 | `GET /api/projects/{id}/status` | statusul pentru polling: pas, progres, eroare, timp |
 | `GET /api/projects/{id}/analysis` | rezultatele (`project.json`): fișiere preprocesate, analiza audio (BPM, beat-uri, curba de energie, drop-uri, clipul ancoră), scorurile Gemini pe cadre, momentele alese (hype score, interval pe beat, motiv), timpi |
 | `GET /api/projects/{id}/files/{cale}` | fișiere generate din `work/` și `out/` (ex. `out/reel.mp4`, `out/recap.mp4`); `?download=1` pentru descărcare |
+| `POST /api/projects/{id}/edit` | „Editează din nou”: primește un `edit_style` nou și reface doar editul AI, reel-ul și recap-ul (analiza clipurilor rămâne) |
+| `GET /api/editor` | vocabularul editorului AI: look-uri, fonturi, tranziții, mișcări, efecte, viteze, animații de text |
 | `GET /api/diagnostics` | server, unelte, totaluri, limite, ce chei sunt setate (fără valori) |
 
 Baza de date e SQLite, un singur fișier: `DATA_DIR/afterglow.db` (pe server `/srv/afterglow/data/afterglow.db`), creat automat la pornire.
 
-Prompturile pentru Gemini sunt în `backend/prompts/` (se pot edita fără restart): `vision.md` (cadre, F5), `voiceover.md` (scriptul recap-ului, F8), `captions.md` (texte, F9). Modelul se alege cu `GEMINI_MODEL` (implicit `gemini-3.5-flash-lite`).
+Prompturile pentru Gemini sunt în `backend/prompts/` (se pot edita fără restart): `vision.md` (cadre, F5), `editor.md` (editorul AI), `voiceover.md` (scriptul recap-ului, F8), `captions.md` (texte, F9).
+
+**Editorul AI** (`backend/editor.py`): Gemini primește descrierea organizatorului („rapid și agresiv, techno…”), look-ul, fontul și animațiile permise, muzica beat cu beat (energie, drop-uri) și o imagine pentru fiecare moment ales. Răspunde cu planul montajului în JSON: ce moment, câte beat-uri, tranziția, mișcarea camerei, efectele, viteza (slow-motion / accelerat), textele (poziție, animație, cuvânt colorat) și cererea de final. Codul pune planul pe beat, la cadru, aplică limitele (primul cadru curat, efecte pe cel mult jumătate din cadre, doar ce e permis) și îl randează cu FFmpeg. Dacă Gemini nu răspunde, rămâne montajul algoritmic. `edit_style`: `brief` (text liber), `grade` (`auto`, `afterglow`, `neon`, `cinematic`, `film`, `mono`, `clean`), `font` (`auto` sau unul din cele 8 din `backend/fonts/`, Google Fonts, licență OFL), plus listele `transitions`, `motions`, `fx`, `speeds`, `text` (goale = tot e permis). Modelul se alege cu `GEMINI_MODEL` (implicit `gemini-3.5-flash-lite`).
 
 Recap-ul (F8) e același montaj ca hype reel-ul, cu voice over: Gemini scrie scriptul, vocea vine din edge-tts (`TTS_PROVIDER=edge`, implicit, gratuit) sau ElevenLabs (`TTS_PROVIDER=elevenlabs` + `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID_RO`, `ELEVENLABS_VOICE_ID_EN`; dacă ElevenLabs pică, se folosește edge-tts). Vocile edge se pot schimba cu `EDGE_VOICE_RO` / `EDGE_VOICE_EN`. Subtitrările au timpii din faster-whisper (`WHISPER_MODEL`, implicit `small` pe ≥ 6 nuclee, altfel `base`). Replicile generate se țin în cache, deci o reprocesare nu mai consumă credite ElevenLabs.
 
@@ -119,7 +123,7 @@ Dacă s-a schimbat `backend/nginx.conf`: copiezi doar ce s-a schimbat în `/etc/
 
 ## Unelte AI și open-source
 
-Claude Code (scrierea codului), Gemini API (analiza cadrelor, scripturi, texte), ElevenLabs (voce, elevenlabs.io), edge-tts, faster-whisper, librosa, FFmpeg, Next.js, Tailwind CSS, Motion, FastAPI, nginx, certbot (Let's Encrypt). Fotografiile demo sunt de pe Unsplash. Conținutul generat cu AI e etichetat „Made with AI” pe video și „Generat cu AI” în interfață.
+Claude Code (scrierea codului), Gemini API (analiza cadrelor, editorul AI al montajului, scripturi, texte), Google Fonts (fonturi OFL), ElevenLabs (voce, elevenlabs.io), edge-tts, faster-whisper, librosa, FFmpeg, Next.js, Tailwind CSS, Motion, FastAPI, nginx, certbot (Let's Encrypt). Fotografiile demo sunt de pe Unsplash. Conținutul generat cu AI e etichetat „Made with AI” pe video și „Generat cu AI” în interfață.
 
 ## Echipa: Era Innovations
 

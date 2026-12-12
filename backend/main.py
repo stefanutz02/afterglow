@@ -1,5 +1,6 @@
 """Afterglow API, public la https://api-afterglow.erainnovations.ro. Toate rutele încep cu /api/."""
 
+import json
 import os
 from importlib import metadata
 import platform
@@ -18,12 +19,13 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 import db
+import editor
 import media
 import pipeline
 
 load_dotenv(find_dotenv())
 
-VERSION = "0.12.0"
+VERSION = "0.13.0"
 STARTED = time.time()
 
 MAX_CLIPS = 10
@@ -77,6 +79,21 @@ def health():
 # ---------- F1: proiectul evenimentului ----------
 
 
+class EditStyle(BaseModel):
+    """Cum vrea organizatorul editul. Listele goale = editorul AI poate folosi orice."""
+
+    model_config = {"str_strip_whitespace": True}
+
+    brief: str = Field(default="", max_length=600)
+    grade: Literal[("auto", *editor.GRADES)] = "auto"  # type: ignore[valid-type]
+    font: Literal[("auto", *editor.FONTS)] = "auto"  # type: ignore[valid-type]
+    transitions: list[Literal[("whip", *editor.TRANSITIONS)]] = []  # type: ignore[valid-type]
+    motions: list[Literal[tuple(editor.MOTIONS)]] = []  # type: ignore[valid-type]
+    fx: list[Literal[tuple(editor.FX)]] = []  # type: ignore[valid-type]
+    speeds: list[Literal[tuple(editor.SPEEDS)]] = []  # type: ignore[valid-type]
+    text: list[Literal[tuple(editor.TEXT_ANIMATIONS)]] = []  # type: ignore[valid-type]
+
+
 class ProjectIn(BaseModel):
     model_config = {"str_strip_whitespace": True}
 
@@ -88,6 +105,7 @@ class ProjectIn(BaseModel):
     language: Literal["ro", "en", "both"] = "ro"
     tone: Literal["energic", "elegant", "amuzant"] = "energic"
     theme: Literal["atmosfera", "nostalgie", "anunt"] = "atmosfera"  # o singură idee pe clip (rețeta)
+    edit_style: EditStyle = EditStyle()
 
 
 class Clip(BaseModel):
@@ -138,7 +156,9 @@ def load_project(conn, project_id: str) -> Project:
     if row is None:
         raise HTTPException(404, "Proiectul nu există.")
     clips = conn.execute("SELECT * FROM clips WHERE project_id = ? ORDER BY created_at, rowid", (project_id,)).fetchall()
-    return Project(**dict(row), clips=[clip_from_row(c) for c in clips])
+    data = dict(row)
+    data["edit_style"] = json.loads(data.get("edit_style") or "{}")
+    return Project(**data, clips=[clip_from_row(c) for c in clips])
 
 
 @app.post("/api/projects", status_code=201)
@@ -146,9 +166,9 @@ def create_project(data: ProjectIn) -> Project:
     project = Project(**data.model_dump(), id=secrets.token_hex(6), status="created", created_at=now(), updated_at=now())
     with db.connect() as conn:
         conn.execute(
-            "INSERT INTO projects (id, name, artist, date, city, tickets, language, tone, theme, status, created_at, updated_at) "
-            "VALUES (:id, :name, :artist, :date, :city, :tickets, :language, :tone, :theme, :status, :created_at, :updated_at)",
-            project.model_dump(exclude={"clips"}),
+            "INSERT INTO projects (id, name, artist, date, city, tickets, language, tone, theme, edit_style, status, created_at, updated_at) "
+            "VALUES (:id, :name, :artist, :date, :city, :tickets, :language, :tone, :theme, :edit_style, :status, :created_at, :updated_at)",
+            {**project.model_dump(exclude={"clips"}), "edit_style": project.edit_style.model_dump_json()},
         )
     return project
 
@@ -274,6 +294,30 @@ def start_processing(project_id: str) -> Status:
         raise HTTPException(422, "Proiectul nu are clipuri.")
     pipeline.start(project_id)
     return project_status(project_id)
+
+
+@app.post("/api/projects/{project_id}/edit", status_code=202)
+def reedit(project_id: str, style: EditStyle) -> Status:
+    """„Editează din nou”: salvează stilul și refac doar editul AI, reel-ul și recap-ul (analiza rămâne)."""
+    with db.connect() as conn:
+        load_project(conn, project_id)
+        ensure_idle(conn, project_id)
+        if "moments" not in pipeline.read_results(project_id):
+            raise HTTPException(422, "Proiectul nu e analizat încă. Procesează-l întâi.")
+        conn.execute("UPDATE projects SET edit_style = ?, updated_at = ? WHERE id = ?", (style.model_dump_json(), now(), project_id))
+    pipeline.start(project_id, pipeline.REEDIT)
+    return project_status(project_id)
+
+
+@app.get("/api/editor")
+def editor_options() -> dict:
+    """Vocabularul editorului AI, pentru formular: look-uri, fonturi, tranziții, mișcări, efecte, viteze, animații de text."""
+    return {
+        "grades": {k: v[2] for k, v in editor.GRADES.items()},
+        "fonts": {k: v[1] for k, v in editor.FONTS.items()},
+        "transitions": ["whip", *[t for t in editor.TRANSITIONS if not t.startswith("whip_")]],
+        "motions": editor.MOTIONS, "fx": editor.FX, "speeds": list(editor.SPEEDS), "text": editor.TEXT_ANIMATIONS,
+    }
 
 
 @app.get("/api/projects/{project_id}/status")

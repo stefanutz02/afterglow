@@ -42,6 +42,8 @@ def probe(path: Path) -> dict:
         "fps": round(fps, 2),
         "codec": video.get("codec_name", ""),
         "has_audio": any(s.get("codec_type") == "audio" for s in info["streams"]),
+        # durata fluxului video, separat de a fișierului (care poate veni din audio)
+        "video_duration": round(float(video.get("duration") or info["format"]["duration"]), 2),
     }
 
 

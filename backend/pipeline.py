@@ -16,6 +16,7 @@ from pathlib import Path
 import audio
 import db
 import media
+import editor
 import moments
 import recap
 import reel
@@ -288,8 +289,30 @@ CARD_LINE = {  # finalul de 2 s: o singură cerere (link-ul de bilete merge în 
 }
 
 
+def check_length(info: dict, planned: float, what: str) -> None:
+    """Imaginea trebuie să țină cât sunetul: un montaj rupt nu ajunge la organizator."""
+    if abs(info["video_duration"] - planned) > 0.2:
+        raise RuntimeError(f"{what}: video {info['video_duration']} s, planificat {planned} s")
+
+
+def make_edit(project_id: str, results: dict) -> None:
+    """Editorul AI: Gemini decide montajul după stilul cerut și după imaginile momentelor; algoritmul doar dacă Gemini pică."""
+    progress = Progress(project_id, "edit")
+    started = time.time()
+    with db.connect() as conn:
+        project = dict(conn.execute("SELECT name, language, theme, edit_style FROM projects WHERE id = ?", (project_id,)).fetchone())
+    style = json.loads(project.get("edit_style") or "{}")
+    lang = "en" if project["language"] == "en" else "ro"
+    progress.set(0.1, "gemini" if vision.has_key() else "algoritm", force=True)
+    plan = editor.make_edit(style, project, lang, results["moments"]["items"], results["audio"], results["preprocess"]["clips"], project_dir(project_id))
+    plan["seconds"] = round(time.time() - started, 2)
+    plan["version"] = results.get("edit", {}).get("version", 0) + 1  # crește la fiecare „Editează din nou”
+    results["edit"] = plan
+    progress.set(1, plan["source"], force=True)
+
+
 def render_reel(project_id: str, results: dict) -> None:
-    """F7: hype reel 9:16 după rețetă (12–15 tăieturi pe beat, text din prima secundă, final de 2 s), cu „Made with AI”."""
+    """F7: execută planul editorului (cadre pe beat, tranziții, efecte, texte, look, font), cu „Made with AI”."""
     progress = Progress(project_id, "reel")
     started = time.time()
     base = project_dir(project_id)
@@ -297,15 +320,15 @@ def render_reel(project_id: str, results: dict) -> None:
     with db.connect() as conn:
         project = dict(conn.execute("SELECT name, tickets, language FROM projects WHERE id = ?", (project_id,)).fetchone())
 
-    p = reel.plan(results["moments"]["items"], results["audio"], results["preprocess"]["clips"])
-    card_line = CARD_LINE["en" if project["language"] == "en" else "ro"]
-    # textul de început e deocamdată numele evenimentului; F9 îl poate înlocui cu un hook scris de Gemini
+    p = results["edit"]
+    card_line = (p.get("card") or {}).get("line") or CARD_LINE["en" if project["language"] == "en" else "ro"]
     ass = base / "work" / "reel.ass"
-    reel.write_ass(ass, project["name"], project["name"], card_line, p)
+    reel.write_ass(ass, p, card_line, project["name"])
     out, poster = base / "out" / "reel.mp4", base / "out" / "reel.jpg"
     try:
         run_ffmpeg(reel.ffmpeg_args(p, results["preprocess"]["clips"], base, ass, out), p["duration"], lambda f: progress.set(0.95 * f, f"{len(p['cuts'])}"))
         info = media.probe(out)
+        check_length(info, p["duration"], "reel")
         media.thumbnail(out, poster, at=min(1.2, p["duration"] / 2))  # coperta: primul cadru, cu textul scris
     except (RuntimeError, subprocess.TimeoutExpired, media.InvalidVideo) as e:
         print(f"reel {project_id}: {e}", flush=True)
@@ -319,7 +342,7 @@ def render_reel(project_id: str, results: dict) -> None:
         "height": info["height"],
         "fps": info["fps"],
         "has_audio": info["has_audio"],
-        "real_duration": info["duration"],
+        "real_duration": info["video_duration"],
         "bytes": out.stat().st_size,
         "seconds": round(time.time() - started, 2),
     }
@@ -335,7 +358,7 @@ def render_recap(project_id: str, results: dict) -> None:
     with db.connect() as conn:
         project = dict(conn.execute("SELECT name, language, theme FROM projects WHERE id = ?", (project_id,)).fetchone())
     lang = "en" if project["language"] == "en" else "ro"
-    rp = {k: v for k, v in results["reel"].items() if k in ("anchor", "audio_start", "duration", "tempo", "beats", "cuts", "card")}
+    rp = {k: v for k, v in results["reel"].items() if k in ("anchor", "audio_start", "duration", "tempo", "beats", "cuts", "card", "grade", "font")}
     prepared = results["preprocess"]["clips"]
     anchor = results["audio"]["clips"][rp["anchor"]]
     drops = [d["t"] - rp["audio_start"] for d in anchor["drops"] if 0.5 < d["t"] - rp["audio_start"] < rp["duration"] - 2]
@@ -348,7 +371,11 @@ def render_recap(project_id: str, results: dict) -> None:
     progress.set(0.15, "voce")
     files, providers, voices = [], set(), set()
     for line in lines:
-        f, provider, voice = recap.speak(line["text"], lang, work / "tts")
+        try:
+            f, provider, voice = recap.speak(line["text"], lang, work / "tts")
+        except recap.RecapError as e:
+            print(f"tts {project_id}: {e}", flush=True)
+            raise StepError("Serviciul de voce nu răspunde acum. Hype reel-ul e gata; apasă „Încearcă din nou” pentru recap.") from e
         files.append(f)
         providers.add(provider)
         voices.add(voice)
@@ -375,13 +402,16 @@ def render_recap(project_id: str, results: dict) -> None:
 
     label = "Made with AI · voce elevenlabs.io" if "elevenlabs" in providers else "Made with AI"
     ass = work / "recap.ass"
-    card_line = CARD_LINE[lang]
-    styles, events = recap.subtitle_events(words, reel._ts, reel.W, reel.H, reel.font()[1])
-    reel.write_ass(ass, "", project["name"], card_line, rp, label=label, extra=(styles, events))
+    card_line = (rp.get("card") or {}).get("line") or CARD_LINE[lang]
+    # subtitrările în fontul editului; textele editorului rămân doar în reel (aici vorbește vocea)
+    accent = editor.GRADES.get(rp.get("grade") or "afterglow", editor.GRADES["afterglow"])[1]
+    styles, events = recap.subtitle_events(words, reel._ts, reel.W, reel.H, rp.get("font") or "bricolage", accent)
+    reel.write_ass(ass, rp, card_line, project["name"], label=label, extra=(styles, events), with_texts=False)
     out, poster = base / "out" / "recap.mp4", base / "out" / "recap.jpg"
     try:
         run_ffmpeg(reel.ffmpeg_args(rp, prepared, base, ass, out, audio=mix_wav), rp["duration"], lambda f: progress.set(0.4 + 0.58 * f, "randare"))
         info = media.probe(out)
+        check_length(info, rp["duration"], "recap")
         media.thumbnail(out, poster, at=min(1.5, rp["duration"] / 2))
     except (RuntimeError, subprocess.TimeoutExpired, media.InvalidVideo) as e:
         print(f"recap {project_id}: {e}", flush=True)
@@ -402,17 +432,18 @@ def render_recap(project_id: str, results: dict) -> None:
         "height": info["height"],
         "fps": info["fps"],
         "has_audio": info["has_audio"],
-        "real_duration": info["duration"],
+        "real_duration": info["video_duration"],
         "bytes": out.stat().st_size,
         "seconds": round(time.time() - started, 2),
     }
     progress.set(1, f"{len(words)}", force=True)
 
 
-STEPS = [("preprocess", preprocess), ("audio", analyze_audio), ("vision", analyze_frames), ("moments", pick_moments), ("reel", render_reel), ("recap", render_recap)]
+STEPS = [("preprocess", preprocess), ("audio", analyze_audio), ("vision", analyze_frames), ("moments", pick_moments), ("edit", make_edit), ("reel", render_reel), ("recap", render_recap)]
+REEDIT = {"edit", "reel", "recap"}  # „Editează din nou”: fără să reanalizăm clipurile
 
 
-def _run(project_id: str) -> None:
+def _run(project_id: str, only: set[str] | None = None) -> None:
     global _running
     _queue.remove(project_id)
     _running = project_id
@@ -422,6 +453,8 @@ def _run(project_id: str) -> None:
         set_status(project_id, status="processing", error="", job_started=now(), job_finished="")
         results = read_results(project_id)
         for step, fn in STEPS:
+            if only and step not in only:
+                continue
             fn(project_id, results)
             results.setdefault("timings", {})[step] = round(time.time() - started, 2)
             write_results(project_id, results)
@@ -436,7 +469,7 @@ def _run(project_id: str) -> None:
         print(f"job {project_id}: {time.time() - started:.1f} s", flush=True)
 
 
-def start(project_id: str) -> None:
+def start(project_id: str, only: set[str] | None = None) -> None:
     set_status(project_id, status="queued", step="", progress=0, message="", error="")
     _queue.append(project_id)
-    _executor.submit(_run, project_id)
+    _executor.submit(_run, project_id, only)

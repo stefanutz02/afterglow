@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { DEFAULT_STYLE, type EditStyle } from "@/lib/api";
 
 export type EventForm = {
   name: string;
@@ -11,6 +12,7 @@ export type EventForm = {
   language: 0 | 1 | 2; // ro / en / ambele
   tone: 0 | 1 | 2; // energic / elegant / amuzant
   theme: 0 | 1 | 2; // atmosferă / nostalgie / anunț artist
+  style: EditStyle; // cum vrea editul (editorul AI)
 };
 
 export type Clip = {
@@ -24,7 +26,7 @@ export type Clip = {
   error?: string;
 };
 
-const EMPTY: EventForm = { name: "", artist: "", date: "", city: "", tickets: "", language: 0, tone: 0, theme: 0 };
+const EMPTY: EventForm = { name: "", artist: "", date: "", city: "", tickets: "", language: 0, tone: 0, theme: 0, style: DEFAULT_STYLE };
 
 const EventContext = createContext<{
   form: EventForm;
@@ -40,7 +42,10 @@ export function EventProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const saved = localStorage.getItem("ag-event");
-    if (saved) setFormState({ ...EMPTY, ...JSON.parse(saved) });
+    if (saved) {
+      const f = JSON.parse(saved);
+      setFormState({ ...EMPTY, ...f, style: { ...DEFAULT_STYLE, ...(f.style || {}) } });
+    }
   }, []);
 
   const setForm = (f: EventForm) => {
