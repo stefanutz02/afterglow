@@ -8,17 +8,17 @@ Uneltele de clipuri existente aleg momentele după ce se *vorbește*. La un conc
 
 Făcut de [Era Innovations](https://erainnovations.ro) la Hackstage.ai 2026.
 
-**Versiunea curentă: 0.2.0** · istoricul complet în `CHANGELOG.md`.
+**Versiunea curentă: 0.2.1** · istoricul complet în `CHANGELOG.md`.
 
-## Screenshot-uri (v0.2.0)
+## Screenshot-uri (v0.2.1)
 
 | Prima pagină | Eveniment + upload |
 |---|---|
-| ![Prima pagină](screenshots/v0.2.0/00-landing.png) | ![Eveniment](screenshots/v0.2.0/01-eveniment.png) |
+| ![Prima pagină](screenshots/v0.2.1/00-landing.png) | ![Eveniment](screenshots/v0.2.1/01-eveniment.png) |
 | **Procesare live** | **Rezultat** |
-| ![Procesare](screenshots/v0.2.0/02-procesare.png) | ![Rezultat](screenshots/v0.2.0/03-rezultat.png) |
+| ![Procesare](screenshots/v0.2.1/02-procesare.png) | ![Rezultat](screenshots/v0.2.1/03-rezultat.png) |
 | **Kit de postare** | **Pe telefon** |
-| ![Kit](screenshots/v0.2.0/04-kit.png) | ![Mobil](screenshots/v0.2.0/05-mobil-rezultat.png) |
+| ![Kit](screenshots/v0.2.1/04-kit.png) | ![Mobil](screenshots/v0.2.1/05-mobil-rezultat.png) |
 
 ## Structura
 
@@ -71,7 +71,7 @@ Variabile în `.env`: `FRONTEND_ORIGINS` (domeniile frontend-ului, separate prin
 
 ### Pe server (Contabo, Ubuntu)
 
-Public la `https://api-afterglow.erainnovations.ro` (înregistrare `A` spre server). Caddy face HTTPS și reverse proxy (`backend/Caddyfile`) spre uvicorn pe `127.0.0.1:8000`, pornit cu pm2 sub numele `api`. Codul e în `/srv/afterglow/app`, mediul Python în `/srv/afterglow/venv`, cheile în `/srv/afterglow/.env`.
+Public la `https://api-afterglow.erainnovations.ro` (înregistrare `A` spre server). nginx face reverse proxy (`backend/nginx.conf`, certificat Let's Encrypt prin certbot) spre uvicorn pe `127.0.0.1:8000`, pornit cu pm2 sub numele `api`. Codul e în `/srv/afterglow/app`, mediul Python în `/srv/afterglow/venv`, cheile în `/srv/afterglow/.env`.
 
 Update după un push:
 
@@ -82,7 +82,7 @@ pm2 restart api
 curl -s https://api-afterglow.erainnovations.ro/api/health
 ```
 
-Dacă s-a schimbat `backend/Caddyfile`: `cp backend/Caddyfile /etc/caddy/Caddyfile && systemctl reload caddy`.
+Dacă s-a schimbat `backend/nginx.conf`: copiezi doar ce s-a schimbat în `/etc/nginx/sites-available/api-afterglow.conf` (fișierul de pe server are și blocurile SSL adăugate de certbot, nu-l suprascrie), apoi `nginx -t && systemctl reload nginx`.
 
 ## Versiuni
 
@@ -92,7 +92,7 @@ Dacă s-a schimbat `backend/Caddyfile`: `cp backend/Caddyfile /etc/caddy/Caddyfi
 
 ## Unelte AI și open-source
 
-Claude Code (scrierea codului), Gemini API (analiza cadrelor, scripturi, texte), ElevenLabs (voce, elevenlabs.io), edge-tts, faster-whisper, librosa, FFmpeg, Next.js, Tailwind CSS, Motion, FastAPI. Fotografiile demo sunt de pe Unsplash. Conținutul generat cu AI e etichetat „Made with AI” pe video și „Generat cu AI” în interfață.
+Claude Code (scrierea codului), Gemini API (analiza cadrelor, scripturi, texte), ElevenLabs (voce, elevenlabs.io), edge-tts, faster-whisper, librosa, FFmpeg, Next.js, Tailwind CSS, Motion, FastAPI, nginx, certbot (Let's Encrypt). Fotografiile demo sunt de pe Unsplash. Conținutul generat cu AI e etichetat „Made with AI” pe video și „Generat cu AI” în interfață.
 
 ## Echipa: Era Innovations
 
