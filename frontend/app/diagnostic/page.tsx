@@ -6,11 +6,12 @@ import { motion } from "motion/react";
 import { useLang, Rich } from "@/lib/i18n";
 import {
   API_URL, ApiError, createProject, deleteClip, deleteProject, fileUrl, getAnalysis, getDiagnostics, getHealth, getProject, processAndWait, projectFile,
-  startProcessing, uploadClip, type Diagnostics, type PreparedClip, type ProjectInput, type ServerClip, type Status,
+  startProcessing, uploadClip, type AudioClip, type Diagnostics, type PreparedClip, type ProjectInput, type ServerClip, type Status,
 } from "@/lib/api";
 import { Stagger, Item } from "@/components/Stagger";
+import { EnergyCurve } from "@/components/EnergyCurve";
 
-const TESTS = ["health", "f1create", "f1get", "f1invalid", "f1missing", "f3empty", "f2txt", "f2corrupt", "f2upload", "f2thumb", "f3run", "f3files", "f2delete", "cleanup"] as const;
+const TESTS = ["health", "f1create", "f1get", "f1invalid", "f1missing", "f3empty", "f2txt", "f2corrupt", "f2upload", "f2thumb", "f3run", "f3files", "f4audio", "f2delete", "cleanup"] as const;
 type TestId = (typeof TESTS)[number];
 type TestState = { status: "pending" | "running" | "ok" | "fail"; ms?: number; detail?: string };
 
@@ -110,6 +111,16 @@ export default function DiagnosticPage() {
         }
         return `${c.width}×${c.height} · ${c.fps} fps · ${c.frames.length} ${c.frames.length === 1 ? "cadru" : "cadre"} · wav ${(c.audio_bytes / 1024).toFixed(0)} KB`;
       },
+      // diag-test.mp4: 3 s liniștit, apoi 3 s tare la 120 BPM → tempo ~120 și un drop la secunda 3
+      f4audio: async () => {
+        const a = (await getAnalysis(need(ctx.id))).audio;
+        const c = a?.clips[need(ctx.clip).id];
+        if (!a || !c) throw new Error("lipsește din project.json");
+        const drop = c.drops[0]?.t;
+        if (c.tempo < 100 || c.tempo > 140) throw new Error(`tempo ${c.tempo}, trebuia ~120`);
+        if (drop === undefined || Math.abs(drop - 3) > 1) throw new Error(`drop la ${drop ?? "–"} s, trebuia la 3 s`);
+        return `${Math.round(c.tempo)} BPM · ${c.beats.length} beat · drop la ${drop} s · ${c.energy.length} s de curbă · ${a.seconds} s`;
+      },
       f2delete: async () => {
         await deleteClip(need(ctx.id), need(ctx.clip).id);
         const left = (await getProject(need(ctx.id))).clips.length;
@@ -195,6 +206,7 @@ export default function DiagnosticPage() {
             <Row k={t.diag.disk} v={diag ? `${diag.server.disk_gb.free} / ${diag.server.disk_gb.total} GB` : "–"} good={diag ? diag.server.disk_gb.free > 5 : undefined} />
             <Row k={t.diag.python} v={diag?.server.python ?? "–"} />
             <Row k={t.diag.os} v={diag?.server.os ?? "–"} />
+            <Row k="librosa" v={diag ? diag.tools.librosa || t.diag.no : "–"} good={diag ? !!diag.tools.librosa : undefined} />
             <Row k={t.diag.ffmpeg} v={diag?.tools.ffmpeg.replace("ffmpeg version ", "").split(" ")[0] || t.diag.no} good={diag ? !!diag.tools.ffmpeg && !!diag.tools.ffprobe : undefined} />
           </dl>
         </Item>
@@ -207,6 +219,7 @@ export default function DiagnosticPage() {
             <Row k={t.diag.footage} v={diag ? `${diag.totals.clips_minutes} min · ${diag.totals.clips_gb} GB` : "–"} />
             <Row k={t.diag.dbSize} v={diag ? `${diag.storage.db_mb} MB` : "–"} />
             <Row k={t.diag.writable} v={diag ? (diag.storage.data_dir_writable ? t.diag.yes : t.diag.no) : "–"} good={diag?.storage.data_dir_writable} />
+            <Row k={t.diag.steps} v={diag ? diag.steps.join(" → ") : "–"} />
             <Row k={t.diag.jobs} v={diag ? t.diag.jobsValue(!!diag.jobs.running, diag.jobs.queued) : "–"} />
             <Row k={t.diag.limits} v={diag ? `${diag.limits.max_clips} × ${diag.limits.max_clip_seconds} s · ${diag.limits.max_clip_mb} MB` : "–"} />
           </dl>
@@ -280,6 +293,7 @@ function ManualUpload({ onDone }: { onDone: () => void }) {
   const [results, setResults] = useState<{ clip: ServerClip; ms: number; mbps: number }[]>([]);
   const [job, setJob] = useState<Status | null>(null);
   const [prepared, setPrepared] = useState<Record<string, PreparedClip>>({});
+  const [heard, setHeard] = useState<Record<string, AudioClip>>({});
 
   async function preprocess() {
     if (!projectId) return;
@@ -287,7 +301,9 @@ function ManualUpload({ onDone }: { onDone: () => void }) {
     try {
       const s = await processAndWait(projectId, setJob);
       if (s.status !== "done") setError(s.error);
-      setPrepared((await getAnalysis(projectId)).preprocess?.clips ?? {});
+      const a = await getAnalysis(projectId);
+      setPrepared(a.preprocess?.clips ?? {});
+      setHeard(a.audio?.clips ?? {});
     } catch (e) {
       setError(e instanceof ApiError ? `${e.status} · ${e.detail}` : String(e));
     }
@@ -320,6 +336,7 @@ function ManualUpload({ onDone }: { onDone: () => void }) {
     setProjectId(null);
     setResults([]);
     setPrepared({});
+    setHeard({});
     onDone();
   }
 
@@ -333,7 +350,7 @@ function ManualUpload({ onDone }: { onDone: () => void }) {
         </button>
         {projectId && results.length > 0 && (
           <button onClick={preprocess} disabled={job !== null || progress !== null} className="btn btn-ghost">
-            {job ? `${t.diag.running} ${job.message} · ${Math.round(job.progress * 100)}%` : t.diag.preprocess}
+            {job ? `${t.diag.running} ${job.step} ${job.message} · ${Math.round(job.progress * 100)}%` : t.diag.preprocess}
           </button>
         )}
         {projectId && (
@@ -382,6 +399,7 @@ function ManualUpload({ onDone }: { onDone: () => void }) {
               <Mini k={t.diag.serverTime} v={`${(ms / 1000).toFixed(1)} s`} />
             </dl>
             {prepared[clip.id] && <PreparedView projectId={projectId!} c={prepared[clip.id]} />}
+            {heard[clip.id] && <AudioView c={heard[clip.id]} />}
           </motion.li>
         ))}
       </ul>
@@ -409,6 +427,27 @@ function PreparedView({ projectId, c }: { projectId: string; c: PreparedClip }) 
         ))}
       </div>
       <audio controls preload="none" src={projectFile(projectId, c.audio)} className="mt-2 h-9 w-full" />
+    </div>
+  );
+}
+
+/** Ce a găsit F4 în sunetul unui clip, cu curba lui de energie și drop-urile marcate. */
+function AudioView({ c }: { c: AudioClip }) {
+  const { t } = useLang();
+  return (
+    <div className="col-span-2 border-t border-line pt-3">
+      <p className="kicker">{t.diag.audioOut}</p>
+      <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-[0.85rem]">
+        <Mini k="BPM" v={c.tempo ? Math.round(c.tempo) : "–"} />
+        <Mini k={t.diag.beats} v={c.beats.length} />
+        <Mini k={t.diag.energy} v={`${c.mean.toFixed(2)} / ${c.peak.toFixed(2)}`} />
+        <Mini k={t.diag.drops} v={c.drops.length ? c.drops.map((d) => `${d.t} s`).join(", ") : "–"} />
+      </dl>
+      {c.energy.length > 1 && (
+        <div className="mt-3">
+          <EnergyCurve data={c.energy} moments={c.drops.map((d) => ({ id: String(d.t), t: d.t }))} height={90} axis />
+        </div>
+      )}
     </div>
   );
 }

@@ -97,8 +97,29 @@ export type PreparedClip = {
   seconds: number;
 };
 
+export type AudioClip = {
+  name: string;
+  duration: number;
+  tempo: number;
+  beats: number[]; // secunde
+  energy: number[]; // 0–1 pe secundă, normalizat pe tot proiectul
+  drops: { t: number; strength: number }[];
+  mean: number;
+  peak: number;
+  peak_db: number;
+};
+
 export type Analysis = {
   preprocess?: { clips: Record<string, PreparedClip>; seconds: number; footage_seconds: number };
+  audio?: {
+    clips: Record<string, AudioClip>;
+    anchor: string;
+    bpm: number;
+    beats: number;
+    drops: number;
+    timeline: { energy: number[]; offsets: Record<string, number> };
+    seconds: number;
+  };
   timings?: Record<string, number>;
 };
 
@@ -136,7 +157,8 @@ export type Diagnostics = {
   version: string;
   uptime_s: number;
   server: { python: string; os: string; cpus: number; load: number[]; memory_mb: { total?: number; available?: number }; disk_gb: { total: number; free: number } };
-  tools: { ffmpeg: string; ffprobe: string };
+  tools: { ffmpeg: string; ffprobe: string; librosa: string; numpy: string };
+  steps: string[];
   storage: { data_dir: string; data_dir_writable: boolean; db_mb: number };
   totals: { projects: number; clips: number; clips_gb: number; clips_minutes: number };
   limits: { max_clips: number; max_clip_seconds: number; max_clip_mb: number; extensions: string[] };

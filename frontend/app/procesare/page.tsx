@@ -6,7 +6,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useLang, Rich } from "@/lib/i18n";
 import { useEvent } from "@/lib/event";
 import { useProjectLoad } from "@/lib/useProject";
-import { getStatus, startProcessing, type Status } from "@/lib/api";
+import { getAnalysis, getStatus, startProcessing, type Analysis, type Status } from "@/lib/api";
 import { BPM, CANDIDATES, DURATION, energy, moments } from "@/lib/demo";
 import { EnergyCurve } from "@/components/EnergyCurve";
 
@@ -24,6 +24,7 @@ export default function ProcessingPage() {
   const [status, setStatus] = useState<Status | null>(null);
   const [sim, setSim] = useState(0); // 0–1 din partea simulată
   const [retry, setRetry] = useState(0);
+  const [analysis, setAnalysis] = useState<Analysis | null>(null);
 
   // Polling la 1 s cât timp serverul lucrează; un proiect urcat dar nepornit e pornit de aici.
   useEffect(() => {
@@ -47,6 +48,18 @@ export default function ProcessingPage() {
       stop = true;
     };
   }, [real, retry]);
+
+  // Când analiza audio (F4) e gata, curba și BPM-ul vin din clipurile reale.
+  const audioDone = !!status && (status.status === "done" || (status.steps.indexOf(status.step) > status.steps.indexOf("audio") && status.steps.includes("audio")));
+  useEffect(() => {
+    if (real && audioDone && !analysis) getAnalysis(project.id).then(setAnalysis).catch(() => {});
+  }, [real, audioDone]);
+  const audio = analysis?.audio;
+  const curve = audio && audio.timeline.energy.length > 1 ? audio.timeline.energy : energy;
+  const drops = audio
+    ? Object.entries(audio.clips).flatMap(([cid, c]) => c.drops.map((d) => ({ id: `${cid}-${d.t}`, t: audio.timeline.offsets[cid] + d.t })))
+    : null;
+  const bpm = audio ? Math.round(audio.bpm) : BPM;
 
   const realEnd = real && status?.steps.length ? STEP_ENDS[status.steps.length - 1] : 0;
   const simulating = loaded && (!real || status?.status === "done");
@@ -78,7 +91,7 @@ export default function ProcessingPage() {
     status?.status === "queued"
       ? t.processing.queued(status.queue)
       : `${real && status?.message && status.status !== "done" ? status.message : clipCount} ${t.event.clips.toLowerCase()} · 720p · 30 fps`,
-    p > 0.08 ? `412 beat · ${BPM} BPM · 4 drop` : t.processing.steps[1][1],
+    audio ? `${audio.beats} beat · ${bpm} BPM · ${audio.drops} drop` : real || p <= 0.08 ? t.processing.steps[1][1] : `412 beat · ${BPM} BPM · 4 drop`,
     `${Math.round(curveP * CANDIDATES)} / ${CANDIDATES} · ${t.processing.steps[2][1]}`,
   ];
 
@@ -155,7 +168,7 @@ export default function ProcessingPage() {
                 {[
                   [String(found.length), t.processing.found],
                   [found.length ? Math.max(...found.map((m) => m.score)).toFixed(1) : "–", t.processing.best],
-                  [p > 0.2 ? String(BPM) : "–", t.processing.bpm],
+                  [(real ? !!audio : p > 0.2) && bpm ? String(bpm) : "–", t.processing.bpm],
                 ].map(([k, v]) => (
                   <div key={v}>
                     <motion.dt key={k} initial={{ opacity: 0.3, y: -4 }} animate={{ opacity: 1, y: 0 }} className="num text-3xl sm:text-4xl">
@@ -167,7 +180,7 @@ export default function ProcessingPage() {
               </dl>
             </div>
             <div className="mt-8">
-              <EnergyCurve data={energy} moments={moments} height={260} progress={curveP} axis />
+              <EnergyCurve data={curve} moments={drops ?? moments} height={260} progress={curveP} axis />
             </div>
           </section>
 

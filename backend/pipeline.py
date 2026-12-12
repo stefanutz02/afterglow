@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
+import audio
 import db
 import media
 
@@ -176,7 +177,44 @@ def preprocess(project_id: str, results: dict) -> None:
     results["preprocess"] = {"clips": out, "seconds": round(sum(c["seconds"] for c in out.values()), 2), "footage_seconds": round(total, 2)}
 
 
-STEPS = [("preprocess", preprocess)]
+def analyze_audio(project_id: str, results: dict) -> None:
+    """F4: beat-uri, tempo și curba de energie, pe fiecare clip și pe tot proiectul (clipurile puse cap la cap)."""
+    prepared = results["preprocess"]["clips"]
+    progress = Progress(project_id, "audio")
+    base = project_dir(project_id)
+    started = time.time()
+    clips: dict[str, dict] = {}
+    for i, (cid, c) in enumerate(prepared.items()):
+        progress.set(i / len(prepared), f"{i}/{len(prepared)}", force=True)
+        try:
+            clips[cid] = audio.analyze_clip(str(base / c["audio"]))
+        except Exception as e:  # noqa: BLE001 — librosa aruncă tipuri diferite pentru fișiere stricate
+            print(f"audio {project_id}/{cid}: {e!r}", flush=True)
+            raise StepError(f"Nu am putut analiza sunetul din {c['name']}.") from e
+        clips[cid]["name"] = c["name"]
+    audio.normalize(clips)
+
+    anchor = audio.pick_anchor(clips)
+    timeline: list[float] = []
+    offsets: dict[str, int] = {}
+    for cid, c in clips.items():
+        offsets[cid] = len(timeline)
+        timeline += c["energy"]
+    tempos = [c["tempo"] for c in clips.values() if c["tempo"] > 0]
+
+    results["audio"] = {
+        "clips": clips,
+        "anchor": anchor,
+        "bpm": clips[anchor]["tempo"] or (round(float(sorted(tempos)[len(tempos) // 2]), 1) if tempos else 0),
+        "beats": sum(len(c["beats"]) for c in clips.values()),
+        "drops": sum(len(c["drops"]) for c in clips.values()),
+        "timeline": {"energy": timeline, "offsets": offsets},
+        "seconds": round(time.time() - started, 2),
+    }
+    progress.set(1, f"{len(clips)}/{len(clips)}", force=True)
+
+
+STEPS = [("preprocess", preprocess), ("audio", analyze_audio)]
 
 
 def _run(project_id: str) -> None:

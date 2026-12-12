@@ -1,6 +1,7 @@
 """Afterglow API, public la https://api-afterglow.erainnovations.ro. Toate rutele încep cu /api/."""
 
 import os
+from importlib import metadata
 import platform
 import secrets
 import shutil
@@ -22,7 +23,7 @@ import pipeline
 
 load_dotenv(find_dotenv())
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 STARTED = time.time()
 
 MAX_CLIPS = 10
@@ -320,6 +321,16 @@ def memory_mb() -> dict:
         return {}  # nu e Linux (ex. local, pe Mac)
 
 
+def package_versions(*names: str) -> dict:
+    out = {}
+    for name in names:
+        try:
+            out[name] = metadata.version(name)
+        except metadata.PackageNotFoundError:
+            out[name] = ""
+    return out
+
+
 @app.get("/api/diagnostics")
 def diagnostics():
     path = data_dir()
@@ -345,7 +356,8 @@ def diagnostics():
             "memory_mb": memory_mb(),
             "disk_gb": {"total": round(disk.total / 1e9, 1), "free": round(disk.free / 1e9, 1)},
         },
-        "tools": {"ffmpeg": media.tool_version("ffmpeg"), "ffprobe": media.tool_version("ffprobe")},
+        "tools": {"ffmpeg": media.tool_version("ffmpeg"), "ffprobe": media.tool_version("ffprobe"), **package_versions("librosa", "numpy")},
+        "steps": [name for name, _ in pipeline.STEPS],
         "storage": {
             "data_dir": str(path.resolve()),
             "data_dir_writable": os.access(path, os.W_OK),
