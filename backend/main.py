@@ -27,7 +27,15 @@ import recap
 
 load_dotenv(find_dotenv())
 
-VERSION = "0.16.0"
+def read_version() -> str:
+    # o singură sursă: frontend/package.json (același repo și pe server)
+    try:
+        return json.loads((Path(__file__).resolve().parent.parent / "frontend" / "package.json").read_text())["version"]
+    except (OSError, ValueError, KeyError):
+        return "necunoscută"
+
+
+VERSION = read_version()
 STARTED = time.time()
 
 MAX_CLIPS = 10
