@@ -16,6 +16,7 @@ from pathlib import Path
 import audio
 import db
 import media
+import moments
 import vision
 
 FPS = 30
@@ -268,7 +269,18 @@ def analyze_frames(project_id: str, results: dict) -> None:
     }
 
 
-STEPS = [("preprocess", preprocess), ("audio", analyze_audio), ("vision", analyze_frames)]
+def pick_moments(project_id: str, results: dict) -> None:
+    """F6: hype score pe segmente, apoi 6–10 momente din clipuri diferite, aliniate la beat."""
+    progress = Progress(project_id, "moments")
+    started = time.time()
+    picked = moments.pick(results["vision"]["frames"], results["audio"], results["preprocess"]["clips"])
+    if not picked["items"]:
+        raise StepError("Nu am găsit niciun moment bun în clipuri.")
+    results["moments"] = {**picked, "seconds": round(time.time() - started, 2)}
+    progress.set(1, f"{len(picked['items'])}/{picked['target']}", force=True)
+
+
+STEPS = [("preprocess", preprocess), ("audio", analyze_audio), ("vision", analyze_frames), ("moments", pick_moments)]
 
 
 def _run(project_id: str) -> None:

@@ -130,6 +130,25 @@ export type FrameVision = {
   source: "gemini" | "local";
 };
 
+/** F6: un moment ales, cu intervalul din clip (aliniat la beat) și poziția pe curba proiectului. */
+export type Moment = {
+  id: string; // „01”, „02”... în ordine cronologică
+  clip: string;
+  name: string;
+  start: number;
+  end: number;
+  t: number;
+  hype: number; // 0–10
+  audio: number; // 0–1
+  visual: number; // 0–1
+  drop: boolean;
+  tags: string[];
+  reason: string;
+  frame: string;
+  bad: boolean;
+  source: "gemini" | "local";
+};
+
 export type Analysis = {
   preprocess?: { clips: Record<string, PreparedClip>; seconds: number; footage_seconds: number };
   audio?: {
@@ -139,6 +158,13 @@ export type Analysis = {
     beats: number;
     drops: number;
     timeline: { energy: number[]; offsets: Record<string, number> };
+    seconds: number;
+  };
+  moments?: {
+    items: Moment[];
+    candidates: number;
+    target: number;
+    weights: { audio: number; visual: number; drop_bonus: number };
     seconds: number;
   };
   vision?: { frames: FrameVision[]; model: string; gemini: number; local: number; cached: number; requests: number; errors: string[]; seconds: number };

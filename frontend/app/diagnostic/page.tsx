@@ -6,12 +6,12 @@ import { motion } from "motion/react";
 import { useLang, Rich } from "@/lib/i18n";
 import {
   API_URL, ApiError, createProject, deleteClip, deleteProject, fileUrl, getAnalysis, getDiagnostics, getHealth, getProject, processAndWait, projectFile,
-  startProcessing, TAG_LABELS, uploadClip, type AudioClip, type FrameVision, type Diagnostics, type PreparedClip, type ProjectInput, type ServerClip, type Status,
+  startProcessing, TAG_LABELS, uploadClip, type AudioClip, type FrameVision, type Moment, type Diagnostics, type PreparedClip, type ProjectInput, type ServerClip, type Status,
 } from "@/lib/api";
 import { Stagger, Item } from "@/components/Stagger";
 import { EnergyCurve } from "@/components/EnergyCurve";
 
-const TESTS = ["health", "f1create", "f1get", "f1invalid", "f1missing", "f3empty", "f2txt", "f2corrupt", "f2upload", "f2thumb", "f3run", "f3files", "f4audio", "f5vision", "f2delete", "cleanup"] as const;
+const TESTS = ["health", "f1create", "f1get", "f1invalid", "f1missing", "f3empty", "f2txt", "f2corrupt", "f2upload", "f2thumb", "f3run", "f3files", "f4audio", "f5vision", "f6moments", "f2delete", "cleanup"] as const;
 type TestId = (typeof TESTS)[number];
 type TestState = { status: "pending" | "running" | "ok" | "fail"; ms?: number; detail?: string };
 
@@ -130,6 +130,21 @@ export default function DiagnosticPage() {
         if (keyOn && !v.gemini) throw new Error(v.errors[0] || "cheia e setată, dar Gemini nu a răspuns");
         const best = frames.reduce((a, b) => (b.score > a.score ? b : a));
         return `${frames.length} cadre · ${v.gemini ? `Gemini ${v.model} · ${v.requests} cereri` : "scor local (fără cheie)"} · max ${best.score}${best.tags.length ? ` (${best.tags.join(", ")})` : ""} · ${v.seconds} s`;
+      },
+      // momentele: în clip, aliniate la beat, sortate cronologic, scor 0–10
+      f6moments: async () => {
+        const a = await getAnalysis(need(ctx.id));
+        const items = a.moments?.items ?? [];
+        if (!items.length) throw new Error("niciun moment ales");
+        const clip = a.audio!.clips[need(ctx.clip).id];
+        for (const m of items) {
+          if (m.start < 0 || m.end > clip.duration + 0.05 || m.end <= m.start) throw new Error(`interval greșit ${m.start}–${m.end}`);
+          if (m.hype < 0 || m.hype > 10) throw new Error(`hype ${m.hype}`);
+          const near = clip.beats.some((b) => Math.abs(b - m.start) < 0.6);
+          if (near && !clip.beats.some((b) => Math.abs(b - m.start) < 0.01)) throw new Error(`${m.start} s nu e pe beat`);
+        }
+        const best = items.reduce((x, y) => (y.hype > x.hype ? y : x));
+        return `${items.length} din ${a.moments!.candidates} candidați · cel mai bun ${best.hype} la ${best.start} s${best.drop ? " (drop)" : ""} · pe beat`;
       },
       f2delete: async () => {
         await deleteClip(need(ctx.id), need(ctx.clip).id);
@@ -307,6 +322,7 @@ function ManualUpload({ onDone }: { onDone: () => void }) {
   const [heard, setHeard] = useState<Record<string, AudioClip>>({});
   const [seen, setSeen] = useState<FrameVision[]>([]);
   const [visionInfo, setVisionInfo] = useState("");
+  const [chosen, setChosen] = useState<Moment[]>([]);
 
   async function preprocess() {
     if (!projectId) return;
@@ -318,6 +334,7 @@ function ManualUpload({ onDone }: { onDone: () => void }) {
       setPrepared(a.preprocess?.clips ?? {});
       setHeard(a.audio?.clips ?? {});
       setSeen(a.vision?.frames ?? []);
+      setChosen(a.moments?.items ?? []);
       setVisionInfo(a.vision ? `${a.vision.gemini ? `Gemini ${a.vision.model}` : t.diag.localOnly} · ${a.vision.requests} ${t.diag.requests} · ${a.vision.seconds} s${a.vision.errors[0] ? ` · ${a.vision.errors[0]}` : ""}` : "");
     } catch (e) {
       setError(e instanceof ApiError ? `${e.status} · ${e.detail}` : String(e));
@@ -353,6 +370,7 @@ function ManualUpload({ onDone }: { onDone: () => void }) {
     setPrepared({});
     setHeard({});
     setSeen([]);
+    setChosen([]);
     onDone();
   }
 
@@ -416,6 +434,7 @@ function ManualUpload({ onDone }: { onDone: () => void }) {
             </dl>
             {prepared[clip.id] && <PreparedView projectId={projectId!} c={prepared[clip.id]} />}
             {heard[clip.id] && <AudioView c={heard[clip.id]} />}
+            {chosen.some((m) => m.clip === clip.id) && <MomentsView moments={chosen.filter((m) => m.clip === clip.id)} />}
             {seen.some((f) => f.clip === clip.id) && <VisionView projectId={projectId!} frames={seen.filter((f) => f.clip === clip.id)} info={visionInfo} />}
           </motion.li>
         ))}
@@ -465,6 +484,28 @@ function AudioView({ c }: { c: AudioClip }) {
           <EnergyCurve data={c.energy} moments={c.drops.map((d) => ({ id: String(d.t), t: d.t }))} height={90} axis />
         </div>
       )}
+    </div>
+  );
+}
+
+/** F6: momentele alese din clip, cu intervalul pe beat și din ce vine scorul. */
+function MomentsView({ moments }: { moments: Moment[] }) {
+  const { t, lang } = useLang();
+  return (
+    <div className="col-span-2 border-t border-line pt-3">
+      <p className="kicker">{t.diag.momentsOut}</p>
+      <ul className="mt-2 space-y-1.5 text-[0.82rem]">
+        {moments.map((m) => (
+          <li key={m.id} className="grid grid-cols-[2.6rem_6.5rem_1fr] gap-2">
+            <span className="num text-amber">{m.hype.toFixed(1)}</span>
+            <span className="num text-muted">{m.start.toFixed(2)}–{m.end.toFixed(2)} s</span>
+            <span className="text-muted">
+              {t.diag.sound} {Math.round(m.audio * 100)}% · {t.diag.image} {Math.round(m.visual * 100)}%{m.drop ? " · drop" : ""}
+              {m.tags.length ? ` · ${m.tags.map((k) => TAG_LABELS[k]?.[lang] ?? k).join(", ")}` : ""}
+            </span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

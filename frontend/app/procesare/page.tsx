@@ -14,7 +14,17 @@ import { EnergyCurve } from "@/components/EnergyCurve";
 // Pragurile (0–1) la care se termină fiecare pas; pasul 3 („caut momentele”) desenează curba.
 const STEP_ENDS = [0.08, 0.3, 0.7, 0.82, 0.93, 1];
 const SIM_SECONDS = 14;
+// pasul de pe server → pasul afișat (0–5); mai mulți pași de server pot intra în același pas afișat
+const UI_STEP: Record<string, number> = { preprocess: 0, audio: 1, vision: 2, moments: 2, reel: 3, recap: 4, texts: 5 };
 const REAL_SECONDS = 171; // cât ar dura procesarea reală, pentru estimarea afișată
+
+/** Sortate după scor, dar întâi cel mai bun moment din fiecare clip: previzualizarea arată varietate. */
+function bestPerClipFirst<T extends { clip: string; hype: number }>(items: T[]): T[] {
+  const sorted = [...items].sort((a, b) => b.hype - a.hype);
+  const seen = new Set<string>();
+  const firsts = sorted.filter((m) => !seen.has(m.clip) && seen.add(m.clip));
+  return [...firsts, ...sorted.filter((m) => !firsts.includes(m))];
+}
 
 export default function ProcessingPage() {
   const { t, lang } = useLang();
@@ -61,14 +71,17 @@ export default function ProcessingPage() {
     ? Object.entries(audio.clips).flatMap(([cid, c]) => c.drops.map((d) => ({ id: `${cid}-${d.t}`, t: audio.timeline.offsets[cid] + d.t })))
     : null;
   const bpm = audio ? Math.round(audio.bpm) : BPM;
-  // F5: cadrele văzute de Gemini, cele mai bune primele (momentele finale vin în F6)
+  // F6: momentele alese, cele mai bune primele; până atunci, cadrele văzute de Gemini (F5)
   const vis = analysis?.vision;
-  const realCards = (vis?.frames ?? [])
-    .filter((f) => !f.bad)
-    .sort((a, b) => b.score - a.score)
-    .map((f) => ({ id: f.frame, img: projectFile(project!.id, f.frame), score: f.score, tags: f.tags.map((k) => ({ ...TAG_LABELS[k], key: k })) }));
+  const picked = analysis?.moments?.items;
+  const toCard = (id: string, frame: string, score: number, tags: string[]) => ({ id, img: projectFile(project!.id, frame), score, tags: tags.map((k) => ({ ...TAG_LABELS[k], key: k })) });
+  const realCards = picked
+    ? bestPerClipFirst(picked).map((m) => toCard(m.id, m.frame, m.hype, m.tags))
+    : (vis?.frames ?? []).filter((f) => !f.bad).sort((a, b) => b.score - a.score).map((f) => toCard(f.frame, f.frame, f.score, f.tags));
+  const markers = picked ? picked.map((m) => ({ id: m.id, t: m.t })) : drops;
 
-  const realEnd = real && status?.steps.length ? STEP_ENDS[status.steps.length - 1] : 0;
+  const lastUi = status?.steps.length ? Math.max(...status.steps.map((s) => UI_STEP[s] ?? 0)) : -1;
+  const realEnd = real && lastUi >= 0 ? STEP_ENDS[lastUi] : 0;
   const simulating = loaded && (!real || status?.status === "done");
   useEffect(() => {
     if (!simulating) return;
@@ -79,11 +92,15 @@ export default function ProcessingPage() {
   let p = realEnd + sim * (1 - realEnd);
   let remaining = Math.ceil((1 - p) * REAL_SECONDS);
   if (real && status && status.status !== "done") {
-    const si = Math.max(0, status.steps.indexOf(status.step));
+    const si = UI_STEP[status.step] ?? 0;
     const from = si ? STEP_ENDS[si - 1] : 0;
-    p = status.status === "processing" ? from + (STEP_ENDS[si] - from) * status.progress : from;
+    // în pasul afișat, fiecare pas de server are o parte egală
+    const group = status.steps.filter((s) => UI_STEP[s] === si);
+    const inStep = (Math.max(0, group.indexOf(status.step)) + status.progress) / Math.max(1, group.length);
+    p = status.status === "processing" ? from + (STEP_ENDS[si] - from) * inStep : from;
     // estimarea pentru pasul real vine din viteza de până acum; după el, estimarea fixă
-    const stepLeft = status.progress > 0.05 ? (status.elapsed_s * (1 - status.progress)) / status.progress : (STEP_ENDS[si] - from) * REAL_SECONDS;
+    const realP = status.status === "processing" ? p / realEnd : 0;
+    const stepLeft = realP > 0.05 ? (status.elapsed_s * (1 - realP)) / realP : (realEnd - p) * REAL_SECONDS;
     remaining = Math.ceil(stepLeft + (1 - realEnd) * REAL_SECONDS);
   }
   const failed = real && status?.status === "error";
@@ -93,13 +110,13 @@ export default function ProcessingPage() {
   const curveP = Math.min(1, Math.max(0, (p - 0.3) / 0.4));
   const found = moments.filter((m) => m.t / DURATION <= curveP).sort((a, b) => a.t - b.t);
   const cards = real ? realCards.slice(0, 4).reverse() : found.map((m) => ({ id: m.id, img: m.img, score: m.score, tags: m.tags.map((x) => ({ ...x, key: x.en })) }));
-  const goodCount = real ? realCards.filter((c) => c.score >= 7).length : found.length;
+  const goodCount = real ? (picked ? picked.length : realCards.filter((c) => c.score >= 7).length) : found.length;
   const clipCount = project?.clips.length || clips.length || 6;
 
   const details = [
     status?.status === "queued"
       ? t.processing.queued(status.queue)
-      : `${real && status?.message && status.status !== "done" ? status.message : clipCount} ${t.event.clips.toLowerCase()} · 720p · 30 fps`,
+      : `${real && status?.step === "preprocess" && status.status !== "done" ? status.message || 0 : clipCount} ${t.event.clips.toLowerCase()} · 720p · 30 fps`,
     audio ? `${audio.beats} beat · ${bpm} BPM · ${audio.drops} drop` : real || p <= 0.08 ? t.processing.steps[1][1] : `412 beat · ${BPM} BPM · 4 drop`,
     vis
       ? `${vis.frames.length} ${t.processing.steps[2][1]} · ${vis.gemini ? "Gemini" : t.processing.localScore}`
@@ -195,7 +212,7 @@ export default function ProcessingPage() {
               </dl>
             </div>
             <div className="mt-8">
-              <EnergyCurve data={curve} moments={drops ?? moments} height={260} progress={curveP} axis />
+              <EnergyCurve data={curve} moments={markers ?? moments} height={260} progress={curveP} axis />
             </div>
           </section>
 
