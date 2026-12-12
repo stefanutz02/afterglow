@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
-import { useLang, Rich } from "@/lib/i18n";
+import { Icon } from "@/components/Icon";
+import { PageHead } from "@/components/PageHead";
+import { useLang } from "@/lib/i18n";
 import { useEvent, type Clip, type EventForm } from "@/lib/event";
 import { clips as demoClips, fmt } from "@/lib/demo";
 import { EditStyleForm } from "@/components/EditStyle";
@@ -205,28 +207,11 @@ export default function EventPage() {
 
   return (
     <div className="pt-12 pb-6 sm:pt-16">
-      <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <p className="kicker">{t.event.kicker}</p>
-          <h1 className="display mt-4 text-[clamp(2.2rem,4.4vw,3.6rem)]">
-            <Rich text={t.event.title} />
-          </h1>
-        </div>
-        <ol className="kicker hidden shrink-0 items-center gap-3 pb-3 text-[0.7rem] xl:flex">
-          {t.event.steps.map((s, i) => (
-            <li key={s} className="flex items-center gap-3">
-              {i > 0 && <span className="h-px w-8 bg-line" />}
-              <span className={i < 2 ? "text-ink" : ""}>
-                0{i + 1} {s}
-              </span>
-            </li>
-          ))}
-        </ol>
-      </div>
+      <PageHead kicker={t.event.kicker} title={t.event.title} step={clips.length ? 1 : 0} />
 
       <Stagger className="mt-10 grid gap-6 lg:grid-cols-[minmax(0,0.42fr)_minmax(0,1fr)]">
         <Item className="glass rounded-[28px] p-6 sm:p-9">
-          <h2 className="font-[family-name:var(--font-display)] text-xl font-semibold">{t.event.about}</h2>
+          <h2 className="title text-[1.35rem]">{t.event.about}</h2>
           <div className="mt-6 grid gap-5">
             <Field label={t.event.name}>
               <input
@@ -271,7 +256,7 @@ export default function EventPage() {
 
         <Item className="glass flex flex-col rounded-[28px] p-6 sm:p-9">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="font-[family-name:var(--font-display)] text-xl font-semibold">
+            <h2 className="title text-[1.35rem]">
               {t.event.clips} <span className="num ml-1 text-base font-normal text-muted">{clips.length} / {MAX_CLIPS}</span>
             </h2>
             <p className="text-sm text-muted">{t.event.clipsHint}</p>
@@ -297,16 +282,16 @@ export default function EventPage() {
                       onClick={() => removeClip(c)}
                       disabled={busy(c)}
                       aria-label={`${t.event.remove}: ${c.name}`}
-                      className="absolute top-3 right-3 grid h-8 w-8 place-items-center rounded-full bg-black/55 text-sm opacity-80 backdrop-blur transition hover:scale-105 hover:opacity-100"
+                      className="absolute top-2 right-2 grid h-11 w-11 place-items-center rounded-full opacity-90 transition hover:opacity-100 [&>svg]:box-content [&>svg]:rounded-full [&>svg]:bg-black/55 [&>svg]:p-2 [&>svg]:backdrop-blur [&>svg]:transition-transform hover:[&>svg]:scale-105"
                     >
-                      ✕
+                      <Icon name="close" size={14} />
                     </button>
                     {c.progress !== undefined && (
                       <div className="absolute inset-x-4 bottom-9 h-[3px] overflow-hidden rounded-full bg-white/20">
                         <div className="h-full origin-left bg-gradient-to-r from-amber to-coral transition-transform duration-200" style={{ transform: `scaleX(${c.progress})` }} />
                       </div>
                     )}
-                    {c.serverId && <span className="absolute top-3 left-3 grid h-7 w-7 place-items-center rounded-full bg-ok/20 text-xs text-ok backdrop-blur">✓</span>}
+                    {c.serverId && <span className="absolute top-3 left-3 grid h-7 w-7 place-items-center rounded-full bg-ok/20 text-xs text-ok backdrop-blur"><Icon name="check" size={14} /></span>}
                     {c.error && (
                       <button
                         type="button"
@@ -357,11 +342,11 @@ export default function EventPage() {
               type="button"
               disabled={left === 0}
               onClick={() => inputRef.current?.click()}
-              className="grid h-14 w-14 shrink-0 place-items-center rounded-[16px] border border-coral/40 bg-coral/10 text-xl text-amber transition hover:-translate-y-0.5 hover:bg-coral/20 disabled:opacity-40"
+              className="grid h-16 w-16 shrink-0 place-items-center rounded-full border border-coral/40 bg-coral/10 text-amber shadow-[0_0_40px_-8px_rgb(255_90_54/0.6),inset_0_1px_0_rgb(255_255_255/0.12)] transition hover:-translate-y-0.5 hover:bg-coral/20 disabled:opacity-40"
               aria-label={t.event.dropSub}
             >
               <motion.span animate={dragging ? { y: [-2, -6, -2] } : { y: 0 }} transition={{ repeat: dragging ? Infinity : 0, duration: 0.9 }}>
-                ↑
+                <Icon name="up" size={22} />
               </motion.span>
             </button>
             <div>
@@ -405,7 +390,7 @@ export default function EventPage() {
         </Item>
 
         <Item className="glass rounded-[28px] p-6 sm:p-9 lg:col-span-2">
-          <h2 className="font-[family-name:var(--font-display)] text-xl font-semibold">{t.style.title}</h2>
+          <h2 className="title text-[1.35rem]">{t.style.title}</h2>
           <p className="mt-2 max-w-[62ch] text-[0.92rem] text-muted">{t.style.hint}</p>
           <div className="mt-6">
             <EditStyleForm value={form.style} onChange={(v) => setForm({ ...form, style: v })} />
@@ -427,9 +412,9 @@ export default function EventPage() {
           ))}
         </dl>
         <div className="flex flex-col items-stretch gap-3 sm:items-end">
-          <button onClick={submit} disabled={clips.length < 3 || saving} className="btn btn-primary !min-h-16 px-9 text-lg">
+          <button onClick={submit} disabled={clips.length < 3 || saving} className="btn btn-primary !min-h-16 !px-9 text-lg">
             {clips.length < 3 ? t.event.needClips : saving ? t.event.saving : t.event.submit}
-            {saving ? <span className="spin h-5 w-5 rounded-full border-2 border-black/20 border-t-black/70" /> : <span className="arrow">→</span>}
+            {saving ? <span className="spin h-5 w-5 rounded-full border-2 border-black/20 border-t-black/70" /> : <Icon name="arrow" className="arrow" />}
           </button>
           {submitError && (
             <p className="text-sm text-coral" role="alert">

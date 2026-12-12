@@ -1,5 +1,6 @@
 "use client";
 
+import { Icon } from "./Icon";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Anton, Archivo_Black, Bebas_Neue, Bricolage_Grotesque, Caveat_Brush, Inter, Montserrat, Playfair_Display, Space_Grotesk } from "next/font/google";
 import { useLang } from "@/lib/i18n";
@@ -401,7 +402,7 @@ export function EditStyleForm({ value, onChange, projectId, currentTexts }: {
 
       <div className="grid gap-4">
         <button type="button" className="btn btn-ghost justify-self-start" aria-expanded={open} onClick={() => setOpen(!open)} data-customize-toggle>
-          {s.customize} {open ? "↑" : "↓"}
+          {s.customize} <Icon name="chevron" size={16} className={`transition-transform duration-300 ${open ? "rotate-180" : ""}`} />
         </button>
         {open && <Customize value={value} onChange={onChange} currentTexts={currentTexts} />}
       </div>

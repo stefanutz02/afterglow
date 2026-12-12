@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { useLang, Rich } from "@/lib/i18n";
+import { Icon } from "@/components/Icon";
+import { PageHead } from "@/components/PageHead";
+import { useLang } from "@/lib/i18n";
 import { useEvent } from "@/lib/event";
 import { useProjectLoad } from "@/lib/useProject";
 import { getAnalysis, getStatus, projectFile, startProcessing, TAG_LABELS, type Analysis, type Status } from "@/lib/api";
@@ -157,19 +159,12 @@ export default function ProcessingPage() {
 
   return (
     <div className="pt-12 pb-6 sm:pt-16">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <p className="kicker">
-            {project?.name ?? "HACKSTAGE 2026 · Ziua 1"} · {clipCount} {t.event.clips.toLowerCase()}
-          </p>
-          <h1 className="display mt-4 text-[clamp(2.2rem,4.4vw,3.6rem)]">
-            <Rich text={t.processing.title} />
-          </h1>
-        </div>
-        <p className="num pb-2 text-muted" aria-live="polite">
-          {failed ? "" : done ? t.processing.done : t.processing.left(remaining >= 60 ? `${Math.floor(remaining / 60)} min ${remaining % 60} s` : `${remaining} s`)}
+      <PageHead kicker={`${project?.name ?? "HACKSTAGE 2026 · Ziua 1"} · ${clipCount} ${t.event.clips.toLowerCase()}`} title={t.processing.title} step={done ? 3 : 2}>
+        <p className="num glass flex h-12 items-center gap-3 rounded-full px-5 text-muted" aria-live="polite">
+          {!failed && !done && <span className="h-2 w-2 animate-pulse rounded-full bg-coral shadow-[0_0_10px_var(--color-coral)]" />}
+          {failed ? "–" : done ? t.processing.done : t.processing.left(remaining >= 60 ? `${Math.floor(remaining / 60)} min ${remaining % 60} s` : `${remaining} s`)}
         </p>
-      </div>
+      </PageHead>
 
       {offline && !failed && (
         <p role="status" className="mt-6 text-sm text-amber">
@@ -184,7 +179,7 @@ export default function ProcessingPage() {
             <p className="mt-1 text-sm text-ink/80">{status?.error}</p>
           </div>
           <button onClick={() => setRetry((r) => r + 1)} className="btn btn-ghost shrink-0">
-            ↻ {t.processing.retry}
+            <Icon name="retry" size={16} /> {t.processing.retry}
           </button>
         </div>
       )}
@@ -203,7 +198,7 @@ export default function ProcessingPage() {
                   <span className="relative grid h-9 w-9 shrink-0 place-items-center">
                     {state === "done" ? (
                       <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: "spring", bounce: 0.35, visualDuration: 0.35 }} className="grid h-9 w-9 place-items-center rounded-full border border-ok/40 bg-ok/10 text-sm text-ok">
-                        ✓
+                        <Icon name="check" size={16} />
                       </motion.span>
                     ) : state === "failed" ? (
                       <span className="grid h-9 w-9 place-items-center rounded-full border border-coral/50 bg-coral/10 text-sm font-bold text-coral">!</span>
@@ -228,7 +223,7 @@ export default function ProcessingPage() {
             <div className="flex flex-col gap-6 xl:flex-row xl:items-start xl:justify-between">
               <div>
                 <p className="kicker">{t.landing.curve}</p>
-                <h2 className="mt-3 font-[family-name:var(--font-display)] text-xl font-semibold sm:text-2xl">{t.processing.curveTitle}</h2>
+                <h2 className="title mt-3 text-[1.35rem] sm:text-[1.6rem]">{t.processing.curveTitle}</h2>
               </div>
               <dl className="grid grid-cols-3 gap-8">
                 {[
@@ -252,7 +247,7 @@ export default function ProcessingPage() {
 
           <section className="glass rounded-[28px] p-6 sm:p-9">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="font-[family-name:var(--font-display)] text-xl font-semibold">{t.processing.foundTitle}</h2>
+              <h2 className="title text-[1.35rem]">{t.processing.foundTitle}</h2>
               <p className="text-sm text-muted">{t.processing.scoreHint}</p>
             </div>
             <ul className="mt-6 grid grid-cols-2 gap-4 md:grid-cols-4">
@@ -290,8 +285,8 @@ export default function ProcessingPage() {
       <AnimatePresence>
         {done && (
           <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ type: "spring", bounce: 0, visualDuration: 0.5 }} className="mt-10 flex justify-end">
-            <Link href={project ? `/rezultat/?id=${project.id}` : "/rezultat/"} className="btn btn-primary !min-h-16 px-9 text-lg">
-              {t.processing.see} <span className="arrow">→</span>
+            <Link href={project ? `/rezultat/?id=${project.id}` : "/rezultat/"} className="btn btn-primary !min-h-16 !px-9 text-lg">
+              {t.processing.see} <Icon name="arrow" className="arrow" />
             </Link>
           </motion.div>
         )}

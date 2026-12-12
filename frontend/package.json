@@ -1,12 +1,14 @@
 {
   "name": "afterglow-frontend",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build"
   },
   "dependencies": {
+    "@gsap/react": "^2.1.2",
+    "gsap": "^3.15.1",
     "mediabunny": "^1.66.7",
     "motion": "^12",
     "next": "^16.5.1",

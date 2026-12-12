@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { useLang, Rich } from "@/lib/i18n";
+import { Icon } from "@/components/Icon";
+import { PageHead } from "@/components/PageHead";
+import { useLang } from "@/lib/i18n";
 import { useProject } from "@/lib/useProject";
 import { DEFAULT_STYLE, getAnalysis, getStatus, projectFile, reedit, type Analysis, type EditStyle } from "@/lib/api";
 import { EditStyleForm } from "@/components/EditStyle";
@@ -45,25 +47,17 @@ export default function ResultPage() {
 
   return (
     <div className="pt-12 pb-6 sm:pt-16">
-      <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <p className="kicker">
-            {eventName} · {t.result.ready("2 min 51 s")}
-          </p>
-          <h1 className="display mt-4 text-[clamp(2.2rem,4.4vw,3.6rem)]">
-            <Rich text={t.result.title} />
-          </h1>
-        </div>
-        <Link href={project ? `/kit/?id=${project.id}` : "/kit/"} className="btn btn-primary !min-h-14 self-start px-8 text-[1.05rem] lg:self-auto">
-          {t.result.kit} <span className="arrow">→</span>
+      <PageHead kicker={`${eventName} · ${t.result.ready("2 min 51 s")}`} title={t.result.title} step={3}>
+        <Link href={project ? `/kit/?id=${project.id}` : "/kit/"} className="btn btn-primary !min-h-14 !px-8 text-[1.05rem]">
+          {t.result.kit} <Icon name="arrow" className="arrow" />
         </Link>
-      </div>
+      </PageHead>
 
       <Stagger className="mt-10 grid gap-6 lg:grid-cols-[minmax(0,0.36fr)_minmax(0,1fr)]">
         <Item>
           <Segmented
             id="result-tab"
-            className="glass"
+            className="glass !p-1.5"
             options={t.result.tabs}
             value={tab}
             onChange={setTab}
@@ -77,7 +71,7 @@ export default function ResultPage() {
             <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
               <div>
                 <p className="kicker">{t.result.curve(fmt(DURATION))}</p>
-                <h2 className="mt-3 font-[family-name:var(--font-display)] text-xl font-semibold sm:text-2xl">{t.result.kept(moments.length, CANDIDATES)}</h2>
+                <h2 className="title mt-3 text-[1.35rem] sm:text-[1.6rem]">{t.result.kept(moments.length, CANDIDATES)}</h2>
               </div>
               <div className="flex flex-wrap gap-2">
                 <span className="chip">{BPM} BPM</span>
@@ -96,7 +90,7 @@ export default function ResultPage() {
 
           <Item className="glass rounded-[28px] p-6 sm:p-9">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="font-[family-name:var(--font-display)] text-xl font-semibold">{t.result.whyTitle}</h2>
+              <h2 className="title text-[1.35rem]">{t.result.whyTitle}</h2>
               <p className="text-sm text-muted">
                 {t.result.whyHint} · <span className="text-amber/90">{t.ai.generated}</span>
               </p>
@@ -180,7 +174,7 @@ function RedoPanel({ projectId, edit, initial, onDone }: { projectId: string; ed
           </p>
         </div>
         <button type="button" className="btn btn-ghost shrink-0" onClick={() => setOpen(!open)} disabled={!!busy}>
-          {t.style.redo} {open ? "↑" : "↓"}
+          {t.style.redo} <Icon name="chevron" size={16} className={`transition-transform duration-300 ${open ? "rotate-180" : ""}`} />
         </button>
       </div>
       {open && (
@@ -193,7 +187,7 @@ function RedoPanel({ projectId, edit, initial, onDone }: { projectId: string; ed
           />
           <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center">
             <button type="button" className="btn btn-primary" onClick={redo} disabled={!!busy}>
-              {busy ?? t.style.redo} {!busy && <span className="arrow">→</span>}
+              {busy ?? t.style.redo} {!busy && <Icon name="arrow" className="arrow" />}
             </button>
             <span className="text-[0.82rem] text-muted">{t.style.redoHint}</span>
           </div>
@@ -238,7 +232,7 @@ function Player({ tab, eventName, reel }: { tab: number; eventName: string; reel
       <div className="relative mt-4 aspect-[9/16] w-full overflow-hidden rounded-[30px] border border-white/10 bg-black shadow-[0_40px_100px_-30px_rgb(255_90_54/.3)] lg:max-h-[700px]">
         <video key={reel.src} src={reel.src} poster={reel.poster} controls playsInline preload="metadata" className="absolute inset-0 h-full w-full object-cover" />
         <a href={`${reel.src}${reel.src.includes("?") ? "&" : "?"}download=1`} className="chip absolute top-4 right-4 !text-[0.8rem]">
-          ↓ {t.result.download}
+          <Icon name="down" size={14} /> {t.result.download}
         </a>
       </div>
     );
@@ -294,9 +288,9 @@ function Player({ tab, eventName, reel }: { tab: number; eventName: string; reel
         <button
           onClick={() => setPlaying((v) => !v)}
           aria-label={playing ? t.result.pause : t.result.play}
-          className={`absolute top-1/2 left-1/2 grid h-20 w-20 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-white/25 bg-white/10 text-2xl backdrop-blur-md transition-all duration-300 hover:scale-105 ${playing ? "opacity-0 hover:opacity-100" : ""}`}
+          className={`absolute top-1/2 left-1/2 grid h-20 w-20 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-white/25 bg-white/10 shadow-[inset_0_1px_0_rgb(255_255_255/0.3),0_20px_40px_-10px_rgb(0_0_0/0.5)] backdrop-blur-xl backdrop-saturate-150 transition-all duration-300 hover:scale-105 ${playing ? "opacity-0 hover:opacity-100" : ""}`}
         >
-          {playing ? "❚❚" : "▶"}
+          <Icon name={playing ? "pause" : "play"} size={26} />
         </button>
       )}
 

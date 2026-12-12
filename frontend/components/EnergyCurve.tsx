@@ -7,7 +7,7 @@ import { fmt } from "@/lib/demo";
 const W = 1000;
 
 /** Catmull-Rom -> Bézier: o curbă lină prin toate punctele. */
-function smoothPath(pts: [number, number][]) {
+export function smoothPath(pts: [number, number][]) {
   let d = `M${pts[0][0]},${pts[0][1]}`;
   for (let i = 0; i < pts.length - 1; i++) {
     const [x0, y0] = pts[i - 1] ?? pts[i];

@@ -8,23 +8,24 @@ Uneltele de clipuri existente aleg momentele după ce se *vorbește*. La un conc
 
 Făcut de [Era Innovations](https://erainnovations.ro) la Hackstage.ai 2026.
 
-**Versiunea curentă: 0.16.0** · istoricul complet în `CHANGELOG.md`.
+**Versiunea curentă: 0.17.0** · istoricul complet în `CHANGELOG.md`.
 
-## Screenshot-uri (v0.16.0)
+## Screenshot-uri (v0.17.0)
 
 | Prima pagină | Eveniment + upload |
 |---|---|
-| ![Prima pagină](screenshots/v0.16.0/00-landing.png) | ![Eveniment](screenshots/v0.16.0/01-eveniment.png) |
+| ![Prima pagină](screenshots/v0.17.0/00-landing.png) | ![Cum alegem momentele](screenshots/v0.17.0/00-landing-cum.png) |
+| ![Ce primești](screenshots/v0.17.0/00-landing-kit.png) | ![Eveniment](screenshots/v0.17.0/01-eveniment.png) |
 | **Procesare live** | **Rezultat** |
-| ![Procesare](screenshots/v0.16.0/02-procesare.png) | ![Rezultat](screenshots/v0.16.0/03-rezultat.png) |
+| ![Procesare](screenshots/v0.17.0/02-procesare.png) | ![Rezultat](screenshots/v0.17.0/03-rezultat.png) |
 | **Kit de postare** | **Pe telefon** |
-| ![Kit](screenshots/v0.16.0/04-kit.png) | ![Mobil](screenshots/v0.16.0/05-mobil-rezultat.png) |
-| ![Diagnostic](screenshots/v0.16.0/06-diagnostic.png) | |
+| ![Kit](screenshots/v0.17.0/04-kit.png) | ![Mobil](screenshots/v0.17.0/05-mobil-rezultat.png) |
+| ![Diagnostic](screenshots/v0.17.0/06-diagnostic.png) | |
 
 ## Structura
 
 ```
-frontend/   Next.js 16 (export static), Tailwind 4, Motion. Interfață RO / EN.
+frontend/   Next.js 16 (export static), Tailwind 4, Motion + GSAP. Sticlă lichidă, interfață RO / EN.
 backend/    FastAPI. Toate rutele încep cu /api/.
 ```
 
@@ -128,7 +129,7 @@ Dacă s-a schimbat `backend/nginx.conf`: copiezi doar ce s-a schimbat în `/etc/
 
 ## Unelte AI și open-source
 
-Claude Code (scrierea codului), Gemini API (analiza cadrelor, editorul AI al montajului, scripturi, texte), Google Fonts (9 fonturi OFL, inclusiv Inter), ElevenLabs (voce, elevenlabs.io), edge-tts, faster-whisper, librosa, FFmpeg, mediabunny (comprimare video în browser, MPL-2.0), Next.js, Tailwind CSS, Motion, FastAPI, nginx, certbot (Let's Encrypt). Fotografiile demo sunt de pe Unsplash. Conținutul generat cu AI e etichetat „Made with AI” pe video și „Generat cu AI” în interfață.
+Claude Code (scrierea codului), Gemini API (analiza cadrelor, editorul AI al montajului, scripturi, texte), Google Fonts (9 fonturi OFL, inclusiv Inter), ElevenLabs (voce, elevenlabs.io), edge-tts, faster-whisper, librosa, FFmpeg, mediabunny (comprimare video în browser, MPL-2.0), Next.js, Tailwind CSS, Motion, GSAP (ScrollTrigger, animații), FastAPI, nginx, certbot (Let's Encrypt). Fotografiile demo sunt de pe Unsplash. Conținutul generat cu AI e etichetat „Made with AI” pe video și „Generat cu AI” în interfață.
 
 ## Echipa: Era Innovations
 

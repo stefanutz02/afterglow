@@ -26,6 +26,7 @@ sleep 1
 shots=(
   "00-landing|/?shot|1440|900|4000"
   "00-landing-cum|/?shot#cum|1440|900|5000"
+  "00-landing-kit|/?shot#kit|1440|900|5000"
   "01-eveniment|/eveniment/?shot#demo|1440|1000|3000"
   "02-procesare|/procesare/?shot|1440|1000|9000"
   "03-rezultat|/rezultat/?shot|1440|1000|4000"

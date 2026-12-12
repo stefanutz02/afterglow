@@ -6,7 +6,7 @@ export type Lang = "ro" | "en";
 
 // *cuvânt* = accentul italic din titlu (vezi <Rich>)
 const ro = {
-  nav: { how: "Cum funcționează", example: "Exemplu", events: "Evenimente", results: "Rezultate", calendar: "Calendar", start: "Începe" },
+  nav: { how: "Cum funcționează", kit: "Ce primești", example: "Exemplu", events: "Evenimente", results: "Rezultate", calendar: "Calendar", start: "Începe" },
   footer: {
     madeBy: "Făcut de",
     at: "la Hackstage.ai 2026",
@@ -93,6 +93,22 @@ const ro = {
     caption: ["Tot publicul a cântat", "refrenul ăsta."],
     curve: "Curba de energie",
     moments: "momente",
+    pickKicker: "Cum alegem momentele",
+    pickTitle: "Ascultăm sala, nu *vorbele*.",
+    pickHint: "Derulează: curba se analizează pe măsură ce cobori",
+    pickScore: "scor",
+    stepsKicker: "Trei pași",
+    stepsTitle: "De la clipuri la o săptămână de *postări*.",
+    kitKicker: "Ce primești",
+    kitTitle: "Un kit pentru *șapte zile*, dintr-un singur upload.",
+    kitItems: {
+      reel: ["Hype reel", "15–20 s în 9:16, fiecare tăietură pe beat, sunetul din clipul cel mai tare."],
+      recap: ["Recap cu voce", "Voce, subtitrări cuvânt cu cuvânt, muzica scade sub voce."],
+      texts: ["Texte pentru fiecare rețea", "Hook, hashtag-uri și CTA spre bilete, pe TikTok, Reels și Shorts."],
+      cal: ["Calendar pe 7 zile", "Ce postezi, unde și la ce oră, până la anunțul ediției următoare."],
+    },
+    closeTitle: ["Ai filmat deja.", "*Restul îl montăm noi.*"],
+    closeLead: "Urci 3–10 clipuri și primești kitul în aproximativ trei minute.",
     howKicker: "Cum funcționează",
     howTitle: "Alegem momentele după *energie*, nu după vorbe.",
     howLead: "Uneltele de clipuri aleg după ce se vorbește. La un concert aproape nu se vorbește, așa că noi ascultăm sunetul și ne uităm la mulțime.",
@@ -105,7 +121,7 @@ const ro = {
   event: {
     kicker: "Eveniment nou",
     title: "Adaugă clipurile. Noi găsim momentele *bune*.",
-    steps: ["Detalii", "Clipuri", "Procesare", "Rezultat"],
+    steps: ["Detalii", "Clipuri", "Procesare", "Rezultat", "Kit"],
     about: "Despre eveniment",
     name: "Numele evenimentului",
     artist: "Artist sau line-up",
@@ -329,7 +345,7 @@ const ro = {
 type Dict = typeof ro;
 
 const en: Dict = {
-  nav: { how: "How it works", example: "Example", events: "Events", results: "Results", calendar: "Calendar", start: "Start" },
+  nav: { how: "How it works", kit: "What you get", example: "Example", events: "Events", results: "Results", calendar: "Calendar", start: "Start" },
   footer: {
     madeBy: "Made by",
     at: "at Hackstage.ai 2026",
@@ -416,6 +432,22 @@ const en: Dict = {
     caption: ["The whole crowd sang", "this chorus."],
     curve: "Energy curve",
     moments: "moments",
+    pickKicker: "How we pick the moments",
+    pickTitle: "We listen to the room, not the *words*.",
+    pickHint: "Scroll: the curve gets analysed as you go",
+    pickScore: "score",
+    stepsKicker: "Three steps",
+    stepsTitle: "From clips to a week of *posts*.",
+    kitKicker: "What you get",
+    kitTitle: "A *seven-day* kit from a single upload.",
+    kitItems: {
+      reel: ["Hype reel", "15–20 s in 9:16, every cut on the beat, audio from the loudest clip."],
+      recap: ["Voiced recap", "A voiceover, word-by-word subtitles, the music ducking under the voice."],
+      texts: ["Captions for every network", "Hook, hashtags and a ticket CTA for TikTok, Reels and Shorts."],
+      cal: ["7-day calendar", "What to post, where and when, up to the next edition's announcement."],
+    },
+    closeTitle: ["You already filmed it.", "*We'll cut the rest.*"],
+    closeLead: "Upload 3–10 clips and get the kit in about three minutes.",
     howKicker: "How it works",
     howTitle: "We pick moments by *energy*, not by words.",
     howLead: "Clipping tools pick what people say. At a concert almost nobody talks, so we listen to the sound and watch the crowd.",
@@ -428,7 +460,7 @@ const en: Dict = {
   event: {
     kicker: "New event",
     title: "Add your clips. We find the *good* moments.",
-    steps: ["Details", "Clips", "Processing", "Result"],
+    steps: ["Details", "Clips", "Processing", "Result", "Kit"],
     about: "About the event",
     name: "Event name",
     artist: "Artist or line-up",

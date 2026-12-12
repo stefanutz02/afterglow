@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { useLang, Rich } from "@/lib/i18n";
+import { Icon } from "@/components/Icon";
+import { PageHead } from "@/components/PageHead";
+import { useLang } from "@/lib/i18n";
 import { useProject } from "@/lib/useProject";
 import { LANGUAGES, TONES } from "@/lib/api";
 import { calendar, fmt, posts } from "@/lib/demo";
@@ -35,19 +37,11 @@ export default function KitPage() {
 
   return (
     <div className="pt-12 pb-6 sm:pt-16">
-      <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <p className="kicker">
-            {eventName} · {t.kit.kicker(t.event.languages[language], t.event.tones[tone].toLowerCase())}
-          </p>
-          <h1 className="display mt-4 text-[clamp(2.2rem,4.4vw,3.6rem)]">
-            <Rich text={t.kit.title} />
-          </h1>
-        </div>
-        <button onClick={download} className="btn btn-primary !min-h-14 self-start px-8 text-[1.05rem] lg:self-auto">
-          ↓ {t.kit.download}
+      <PageHead kicker={`${eventName} · ${t.kit.kicker(t.event.languages[language], t.event.tones[tone].toLowerCase())}`} title={t.kit.title} step={4}>
+        <button onClick={download} className="btn btn-primary !min-h-14 !px-8 text-[1.05rem]">
+          <Icon name="down" size={17} /> {t.kit.download}
         </button>
-      </div>
+      </PageHead>
 
       <Stagger className="mt-10 grid gap-6 lg:grid-cols-3">
         {posts.map((p) => (
@@ -55,7 +49,7 @@ export default function KitPage() {
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <span className="num inset-tint grid h-10 w-10 place-items-center rounded-[12px] text-xs">{p.short}</span>
-                <h2 className="text-lg font-medium">{p.name}</h2>
+                <h2 className="title text-lg">{p.name}</h2>
               </div>
               <CopyButton text={fullText(p)} />
             </div>
@@ -76,7 +70,7 @@ export default function KitPage() {
 
       <section className="glass mt-6 rounded-[28px] p-6 sm:p-9">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="font-[family-name:var(--font-display)] text-xl font-semibold">{t.kit.calTitle}</h2>
+          <h2 className="title text-[1.35rem]">{t.kit.calTitle}</h2>
           <p className="text-sm text-muted">{t.kit.calHint}</p>
         </div>
         <Stagger delay={0.25} className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-7">
@@ -116,11 +110,11 @@ function CopyButton({ text }: { text: string }) {
   return (
     <button
       onClick={copy}
-      className={`relative h-10 min-w-24 overflow-hidden rounded-[12px] border px-4 text-sm font-medium transition-colors ${copied ? "border-ok/40 bg-ok/10 text-ok" : "border-white/12 bg-white/[0.04] hover:bg-white/[0.08]"}`}
+      className={`relative h-11 min-w-28 overflow-hidden rounded-full border px-4 text-sm font-medium transition-colors ${copied ? "border-ok/40 bg-ok/10 text-ok" : "border-white/12 bg-white/[0.04] hover:bg-white/[0.08]"}`}
     >
       <AnimatePresence mode="wait" initial={false}>
         <motion.span key={String(copied)} className="block" initial={{ y: 12, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -12, opacity: 0 }} transition={{ duration: 0.18 }}>
-          {copied ? `✓ ${t.kit.copied}` : t.kit.copy}
+          {copied ? <span className="flex items-center gap-1.5"><Icon name="check" size={15} /> {t.kit.copied}</span> : <span className="flex items-center gap-1.5"><Icon name="copy" size={15} /> {t.kit.copy}</span>}
         </motion.span>
       </AnimatePresence>
     </button>
