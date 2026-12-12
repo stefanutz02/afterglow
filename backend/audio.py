@@ -40,6 +40,7 @@ def analyze_clip(wav_path: str) -> dict:
         "rms_db": per_second(rms_db, fps, seconds),
         "onset": per_second(onset, fps, seconds),
         "peak_db": round(float(rms_db.max()), 1) if rms.size else DB_FLOOR,
+        "_onset": onset,  # curba întreagă (~43/s), doar pentru sincronizarea multi-cameră (F17); nu se salvează
     }
 
 

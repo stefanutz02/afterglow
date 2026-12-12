@@ -6,14 +6,16 @@ import { motion } from "motion/react";
 import { useLang, Rich } from "@/lib/i18n";
 import {
   API_URL, ApiError, createProject, deleteClip, deleteProject, fileUrl, getAnalysis, getDiagnostics, getHealth, getProject, processAndWait, projectFile,
-  getStatus, reedit, rewriteTexts, waitDone, DEMO_ID, quickPreview, PRESET_IDS, DEFAULT_STYLE, startProcessing, TAG_LABELS, uploadClip, type AudioClip, type FrameVision, type Moment, type Recap, type Reel, type Diagnostics, type PreparedClip, type ProjectInput, type ServerClip, type Status,
+  getStatus, makeCover, reedit, rewriteTexts, syncClips, waitDone, DEMO_ID, quickPreview, PRESET_IDS, DEFAULT_STYLE, startProcessing, TAG_LABELS, uploadClip, type AudioClip, type FrameVision, type Moment, type Recap, type Reel, type Diagnostics, type PreparedClip, type ProjectInput, type ServerClip, type Status,
 } from "@/lib/api";
 import { Stagger, Item } from "@/components/Stagger";
 import { compressClip } from "@/lib/compress";
 import { EnergyCurve } from "@/components/EnergyCurve";
 import { PRESET_SPECS } from "@/lib/presets";
+import { exportZip } from "@/lib/exportKit";
+import { readZip } from "@/lib/zip";
 
-const TESTS = ["health", "f1create", "f1get", "f1invalid", "f1missing", "f3empty", "f2txt", "f2corrupt", "f2compress", "f2upload", "f2thumb", "f3early", "f3run", "f3files", "f4audio", "f5vision", "f6moments", "f7reel", "f7edit", "f8recap", "f9kit", "f9tone", "f11eta", "f12demo", "f7presets", "f7preview", "f7redo", "f7length", "f2delete", "cleanup"] as const;
+const TESTS = ["health", "f1create", "f1get", "f1invalid", "f1missing", "f3empty", "f2txt", "f2corrupt", "f2compress", "f2upload", "f2thumb", "f3early", "f3run", "f3files", "f4audio", "f5vision", "f6moments", "f7reel", "f7edit", "f8recap", "f9kit", "f9tone", "f11eta", "f12demo", "f7presets", "f7preview", "f7redo", "f7length", "f13cover", "f15subs", "f16zip", "f17sync", "f2delete", "cleanup"] as const;
 type TestId = (typeof TESTS)[number];
 type TestState = { status: "pending" | "running" | "ok" | "fail"; ms?: number; detail?: string };
 
@@ -321,6 +323,64 @@ export default function DiagnosticPage() {
         if (e.style.length !== 4 || e.style.ai_label !== false) throw new Error(`stilul salvat: ${JSON.stringify(e.style)}`);
         if (Math.abs(e.duration - want) > 0.6) throw new Error(`durata ${e.duration} s, trebuia ~${want} s`);
         return `${e.duration} s (cerut 4, cel mai lung clip ${longest.toFixed(1)} s) · fără etichetă`;
+      },
+      // F13: coperta există în ambele formate; refăcută cu alt cadru și alt titlu, păstrează alegerea
+      f13cover: async () => {
+        const a = await getAnalysis(need(ctx.id));
+        const c = a.cover;
+        if (!c?.files) throw new Error(c?.error || "coperta lipsește");
+        for (const f of Object.values(c.files)) {
+          const r = await fetch(projectFile(need(ctx.id), f), { method: "HEAD" });
+          if (!r.ok) throw new Error(`${f}: HTTP ${r.status}`);
+        }
+        const other = a.moments!.items.find((m) => m.id !== c.moment) ?? a.moments!.items[0];
+        const n = await makeCover(need(ctx.id), other.id, "Test copertă");
+        if (n.moment !== other.id || n.title !== "Test copertă" || n.auto) throw new Error(`moment ${n.moment}, titlu „${n.title}”, auto ${n.auto}`);
+        const saved = (await getAnalysis(need(ctx.id))).cover;
+        if (saved?.version !== n.version) throw new Error("coperta nouă nu e salvată în project.json");
+        return `auto: momentul ${c.moment} · refăcută: ${n.moment} + „${n.title}” în ${n.seconds} s · 9:16 + 4:5`;
+      },
+      // F15: dacă se schimbă doar subtitrările, montajul rămâne (aceeași versiune), se reface doar recap-ul
+      f15subs: async () => {
+        const before = await getAnalysis(need(ctx.id));
+        const style = { ...DEFAULT_STYLE, ...before.edit!.style, subtitles: "karaoke" as const };
+        let s = await reedit(need(ctx.id), style);
+        const plan = (s.planned ?? []).join(",");
+        s = await waitDone(need(ctx.id), s);
+        if (s.status === "error") throw new Error(s.error);
+        const a = await getAnalysis(need(ctx.id));
+        if (plan !== "recap") throw new Error(`pașii: „${plan}”, trebuia doar „recap”`);
+        if (a.edit?.version !== before.edit?.version) throw new Error("a refăcut montajul");
+        if (a.recap?.subtitles !== "karaoke" || a.edit?.style.subtitles !== "karaoke") throw new Error(`subtitrări ${a.recap?.subtitles}`);
+        return `karaoke · doar recap-ul · ${a.recap.seconds} s · montajul v${a.edit.version} neschimbat`;
+      },
+      // F16: arhiva se face în browser și se poate citi înapoi: fiecare fișier cu CRC corect
+      f16zip: async () => {
+        const a = await getAnalysis(need(ctx.id));
+        const { blob, entries } = await exportZip(need(ctx.id), a, TEST_PROJECT.name, { generated: "Generat cu AI", calTitle: "Calendar" });
+        const read = await readZip(blob);
+        const bad = read.filter((e) => !e.crcOk);
+        if (bad.length || read.length !== entries.length) throw new Error(`${bad.length} fișiere stricate, ${read.length}/${entries.length} citite`);
+        const want = ["video/hype-reel.mp4", "video/recap-voce.mp4", "coperta/coperta-9x16.jpg", "texte.txt", "calendar.ics", "momente.csv"];
+        const missing = want.filter((w) => !read.some((e) => e.name.endsWith(w)));
+        if (missing.length) throw new Error(`lipsesc: ${missing.join(", ")}`);
+        return `${read.length} fișiere · ${mb(blob.size)} · CRC corect`;
+      },
+      // F17: același clip urcat a doua oară = două „telefoane” cu exact același sunet: trebuie găsite, cu decalaj ~0
+      f17sync: async () => {
+        const blob = await (await fetch("/diag-test.mp4")).blob();
+        const copy = await uploadClip(need(ctx.id), new File([blob], "diag-test-2.mp4", { type: "video/mp4" }), () => {});
+        try {
+          for (let i = 0; i < 60 && !(await getProject(need(ctx.id))).clips.every((c) => c.prepared); i++) await new Promise((r) => setTimeout(r, 500));
+          const r = await syncClips(need(ctx.id));
+          const g = r.groups.find((x) => need(ctx.clip).id in x.offsets && copy.id in x.offsets);
+          if (!g) throw new Error(`clipurile nu au fost recunoscute ca sincrone (${r.pairs.length} perechi)`);
+          const off = Math.abs(g.offsets[copy.id] - g.offsets[need(ctx.clip).id]);
+          if (off > 0.1) throw new Error(`decalaj ${off.toFixed(2)} s, trebuia 0`);
+          return `grup de ${Object.keys(g.offsets).length} · decalaj ${off.toFixed(3)} s · corelație ${r.pairs[0]?.corr} · ${r.seconds} s`;
+        } finally {
+          await deleteClip(need(ctx.id), copy.id);
+        }
       },
       f2delete: async () => {
         await deleteClip(need(ctx.id), need(ctx.clip).id);

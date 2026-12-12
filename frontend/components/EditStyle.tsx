@@ -4,7 +4,7 @@ import { Icon } from "./Icon";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Anton, Archivo_Black, Bebas_Neue, Bricolage_Grotesque, Caveat_Brush, Inter, Montserrat, Playfair_Display, Space_Grotesk } from "next/font/google";
 import { useLang } from "@/lib/i18n";
-import { FONT_IDS, GRADE_IDS, LENGTH_OPTIONS, PRESET_IDS, PRESET_NAMES, projectFile, quickPreview, type EditStyle, type PresetId, type QuickPreview, type StyleOverrides } from "@/lib/api";
+import { FONT_IDS, GRADE_IDS, LENGTH_OPTIONS, PRESET_IDS, PRESET_NAMES, projectFile, quickPreview, SUBTITLE_STYLES, type SubtitleStyle, type EditStyle, type PresetId, type QuickPreview, type StyleOverrides } from "@/lib/api";
 import { PRESET_SPECS, type StyleSpec } from "@/lib/presets";
 
 // aceleași 9 fonturi ca pe server (backend/fonts), ca previzualizarea să arate ca în video
@@ -88,6 +88,30 @@ function PresetCard({ id, on, onPick, title, desc, tags, badge }: { id: PresetId
         </span>
       )}
     </button>
+  );
+}
+
+/** F15: cum arată fiecare stil de subtitrare, ca în video (aceleași fonturi și culori ca în backend/recap.py). */
+function SubtitleSample({ mode }: { mode: SubtitleStyle }) {
+  const stroke = (w: number) => ({ WebkitTextStroke: `${w}px #000`, paintOrder: "stroke fill" }) as const;
+  if (mode === "bold")
+    return (
+      <span className={`${montserrat.className} text-[1.05rem] leading-none text-[#FFD700] uppercase`} style={{ ...stroke(3), textShadow: "0 2px 0 rgb(0 0 0/.5)" }}>
+        în noaptea
+      </span>
+    );
+  if (mode === "minimal")
+    return <span className={`${inter.className} text-[0.72rem] text-white [text-shadow:0_1px_3px_rgb(0_0_0/.9)]`}>a fost seara noastră</span>;
+  if (mode === "karaoke")
+    return (
+      <span className={`${bricolage.className} text-[0.9rem] text-white`} style={stroke(2)}>
+        <span className="text-amber">a fost</span> seara noastră
+      </span>
+    );
+  return (
+    <span className={`${bricolage.className} text-[0.9rem] text-white`} style={stroke(2)}>
+      a <span className="inline-block scale-110 text-amber">fost</span> seara
+    </span>
   );
 }
 
@@ -429,6 +453,32 @@ export function EditStyleForm({ value, onChange, projectId, currentTexts, maxCli
           <span className="text-[0.78rem] text-muted">{s.labelHint}</span>
         </span>
       </label>
+
+      <div className="grid gap-2" data-subtitles>
+        <span className="text-[0.9rem] text-muted">{s.subtitles}</span>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {SUBTITLE_STYLES.map((m) => {
+            const on = (value.subtitles ?? "pop") === m;
+            return (
+              <button
+                key={m}
+                type="button"
+                aria-pressed={on}
+                data-subtitle={m}
+                onClick={() => onChange({ ...value, subtitles: m })}
+                className={`inset-tint grid gap-2 rounded-[16px] p-2 text-left transition ${on ? "ring-1 ring-amber/80" : "opacity-85 hover:opacity-100"}`}
+              >
+                <span className="grid h-16 place-items-center overflow-hidden rounded-[11px] bg-[linear-gradient(160deg,#3a2a20,#120c09)] px-2 text-center">
+                  <SubtitleSample mode={m} />
+                </span>
+                <span className="px-0.5 text-[0.88rem] font-semibold text-ink">{s.subtitleStyles[m][0]}</span>
+                <span className="px-0.5 pb-0.5 text-[0.72rem] leading-snug text-muted">{s.subtitleStyles[m][1]}</span>
+              </button>
+            );
+          })}
+        </div>
+        <span className="text-[0.78rem] text-muted">{s.subtitlesHint}</span>
+      </div>
 
       <div className="grid gap-4">
         <button type="button" className="btn btn-ghost justify-self-start" aria-expanded={open} onClick={() => setOpen(!open)} data-customize-toggle>

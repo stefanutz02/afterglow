@@ -24,6 +24,7 @@ import media
 import pipeline
 import presets
 import recap
+import sync
 
 load_dotenv(find_dotenv())
 
@@ -100,6 +101,7 @@ class EditStyle(BaseModel):
     brief: str = Field(default="", max_length=600)
     length: int = Field(default=0, ge=0, le=60)  # durata reel/recap în secunde; 0 = automat (~18 s)
     ai_label: bool = True  # „Made with Afterglow AI” arsă în video
+    subtitles: Literal["pop", "bold", "minimal", "karaoke"] = "pop"  # F15: stilul subtitrărilor din recap
     grade: str = Field(default="auto", max_length=20)
     font: str = Field(default="auto", max_length=20)
     transitions: list[str] = Field(default=[], max_length=20)
@@ -332,14 +334,23 @@ def start_processing(project_id: str) -> Status:
 
 @app.post("/api/projects/{project_id}/edit", status_code=202)
 def reedit(project_id: str, style: EditStyle) -> Status:
-    """„Editează din nou”: salvează stilul și refac doar editul AI, reel-ul și recap-ul (analiza rămâne)."""
+    """„Editează din nou”: salvează stilul și refac doar editul AI, reel-ul și recap-ul (analiza rămâne).
+    Dacă s-a schimbat doar stilul subtitrărilor (F15), se reface doar recap-ul: montajul rămâne exact același."""
     with db.connect() as conn:
         load_project(conn, project_id)
         ensure_idle(conn, project_id)
-        if "moments" not in pipeline.read_results(project_id):
+        results = pipeline.read_results(project_id)
+        if "moments" not in results:
             raise HTTPException(422, "Proiectul nu e analizat încă. Procesează-l întâi.")
         conn.execute("UPDATE projects SET edit_style = ?, updated_at = ? WHERE id = ?", (style.model_dump_json(), now(), project_id))
-    pipeline.start(project_id, pipeline.REEDIT)
+    old = (results.get("edit") or {}).get("style") or {}
+    new = style.model_dump()
+    same_edit = all(old.get(k) == new.get(k) for k in ("preset", "overrides", "brief", "length", "ai_label"))
+    if same_edit and "recap" in results and "reel" in results:
+        pipeline.set_subtitles(project_id, style.subtitles)
+        pipeline.start(project_id, {"recap"})
+    else:
+        pipeline.start(project_id, pipeline.REEDIT)
     return project_status(project_id)
 
 
@@ -359,6 +370,50 @@ def rewrite_texts(project_id: str, body: TextsIn = TextsIn()) -> Status:
             conn.execute("UPDATE projects SET tone = ?, updated_at = ? WHERE id = ?", (body.tone, now(), project_id))
     pipeline.start(project_id, pipeline.TEXTS, body.tone)
     return project_status(project_id)
+
+
+class CoverIn(BaseModel):
+    model_config = {"str_strip_whitespace": True}
+
+    moment: str | None = Field(default=None, max_length=8)  # id-ul momentului („03”); None = cel mai bun cadru, ales de cod
+    title: str | None = Field(default=None, max_length=60)  # None / gol = numele evenimentului
+
+
+@app.post("/api/projects/{project_id}/cover")
+def make_cover(project_id: str, body: CoverIn = CoverIn()) -> dict:
+    """F13: reface coperta (9:16 și 4:5) cu alt moment și / sau alt titlu. Durează ~1 s, deci răspunde direct."""
+    with db.connect() as conn:
+        load_project(conn, project_id)
+        ensure_idle(conn, project_id)
+    results = pipeline.read_results(project_id)
+    if "reel" not in results:
+        raise HTTPException(422, "Coperta se face după montaj. Procesează proiectul întâi.")
+    if body.moment and body.moment not in {m["id"] for m in results["moments"]["items"]}:
+        raise HTTPException(422, "Momentul nu există.")
+    out = pipeline.make_cover(project_id, results, body.moment or None, body.title or None)
+    if out.get("error"):
+        raise HTTPException(500, out["error"])
+    pipeline.write_results(project_id, results)
+    return out
+
+
+@app.post("/api/projects/{project_id}/sync")
+def sync_clips(project_id: str) -> dict:
+    """F17: care clipuri au fost filmate în același timp (după sunet) și cu ce decalaj. Doar citește clipurile pregătite;
+    procesarea face același lucru în pasul audio și folosește rezultatul la alegerea momentelor."""
+    with db.connect() as conn:
+        project = load_project(conn, project_id)
+    base = project_dir(project_id)
+    onsets, durations = {}, {}
+    for c in project.clips:
+        cache = base / "work" / f"{c.id}.json"
+        if not cache.exists():
+            raise HTTPException(409, f"Clipul {c.name} nu e pregătit încă.")
+        prepared = json.loads(cache.read_text())
+        onsets[c.id], durations[c.id] = sync.onset(str(base / prepared["audio"])), prepared["duration"]
+    started = time.time()
+    out = sync.groups(onsets, durations) if len(onsets) > 1 else {"pairs": [], "groups": []}
+    return {**out, "clips": len(onsets), "seconds": round(time.time() - started, 2)}
 
 
 class Preview(BaseModel):

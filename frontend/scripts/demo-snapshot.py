@@ -3,7 +3,7 @@
 
 Folosire (din frontend/):  python3 scripts/demo-snapshot.py [id-proiect] [--texts]
   --texts  cere întâi serverului să (re)scrie textele și calendarul (F9), apoi copiază.
-Proiectul implicit: filmarea HACKSTAGE. Ia doar ce arată ecranele: reel, recap, coperțile și cadrele momentelor.
+Proiectul implicit: filmarea HACKSTAGE. Ia doar ce arată ecranele: reel, recap, coperțile (F13; le face dacă lipsesc) și cadrele momentelor.
 """
 
 import json
@@ -31,8 +31,11 @@ def main() -> None:
         while json.loads(get(f"/projects/{pid}/status"))["status"] in ("queued", "processing"):
             time.sleep(1)
 
-    project = json.loads(get(f"/projects/{pid}"))
     analysis = json.loads(get(f"/projects/{pid}/analysis"))
+    if analysis.get("reel") and not (analysis.get("cover") or {}).get("files"):  # proiect procesat înainte de F13
+        get(f"/projects/{pid}/cover", b"{}")
+        analysis = json.loads(get(f"/projects/{pid}/analysis"))
+    project = json.loads(get(f"/projects/{pid}"))
     project["id"] = "demo"
     for c in project["clips"]:
         c["thumb_url"] = ""
@@ -41,6 +44,7 @@ def main() -> None:
     for k in ("reel", "recap"):
         if analysis.get(k):
             files |= {analysis[k]["file"], analysis[k]["poster"]}
+    files |= set((analysis.get("cover") or {}).get("files", {}).values())  # F13
     files |= {m["frame"] for m in analysis.get("moments", {}).get("items", []) if m.get("frame")}
     files |= {f["frame"] for f in analysis.get("vision", {}).get("frames", []) if f.get("frame")}  # ecranul de procesare
     for d in (analysis.get("kit") or {}).get("calendar", []):

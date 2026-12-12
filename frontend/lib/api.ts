@@ -30,8 +30,12 @@ export type EditStyle = {
   length?: number;
   /** „Made with Afterglow AI” arsă în video */
   ai_label?: boolean;
+  /** F15: stilul subtitrărilor din recap */
+  subtitles?: SubtitleStyle;
 };
-export const DEFAULT_STYLE: EditStyle = { preset: "auto", overrides: {}, brief: "", length: 0, ai_label: true };
+export const SUBTITLE_STYLES = ["pop", "bold", "minimal", "karaoke"] as const;
+export type SubtitleStyle = (typeof SUBTITLE_STYLES)[number];
+export const DEFAULT_STYLE: EditStyle = { preset: "auto", overrides: {}, brief: "", length: 0, ai_label: true, subtitles: "pop" };
 export const LENGTH_OPTIONS = [0, 15, 30, 45, 60] as const;
 
 export type ProjectInput = {
@@ -200,6 +204,34 @@ export type Moment = {
   frame: string;
   bad: boolean;
   source: "gemini" | "local";
+  /** F17: alte telefoane care au filmat același moment (clipuri sincronizate după sunet), cu scorul lor */
+  angles?: { clip: string; name: string; t: number; hype: number | null; frame: string | null }[];
+};
+
+/** F17: clipurile filmate în același timp; `offsets` = secunda la care pornește fiecare pe timeline-ul clipului `ref`. */
+export type SyncResult = {
+  pairs: { a: string; b: string; offset: number; corr: number; ratio: number; overlap: number }[];
+  groups: { ref: string; offsets: Record<string, number>; span: number; corr: number }[];
+};
+
+/** F13: coperta, 9:16 (story) și 4:5 (feed). */
+export type Cover = {
+  files: { story: string; feed: string };
+  moment: string;
+  clip: string;
+  t: number;
+  title: string;
+  kicker: string;
+  meta: string;
+  frame: string;
+  reason: string;
+  /** ales de cod (true) sau de organizator */
+  auto: boolean;
+  /** momentele potrivite pentru copertă, cele mai bune primele */
+  choices: string[];
+  version: number;
+  seconds: number;
+  error?: string;
 };
 
 /** F7: hype reel-ul randat și de unde vine fiecare bucată. */
@@ -272,6 +304,7 @@ export type Recap = {
   lines: RecapLine[];
   words: { text: string; start: number; end: number }[];
   words_source: "whisper" | "whisper parțial" | "estimat";
+  subtitles?: SubtitleStyle;
   heard: string;
   tts: { provider: "edge" | "elevenlabs"; voices: string[]; speed: number; model?: string | null; fallback?: string | null };
   whisper: string;
@@ -293,6 +326,7 @@ export type Analysis = {
     beats: number;
     drops: number;
     timeline: { energy: number[]; offsets: Record<string, number> };
+    sync?: SyncResult;
     seconds: number;
   };
   moments?: {
@@ -300,6 +334,7 @@ export type Analysis = {
     candidates: number;
     target: number;
     weights: { audio: number; visual: number; drop_bonus: number };
+    multicam?: boolean;
     seconds: number;
   };
   edit?: Omit<Reel, "file" | "poster" | "width" | "height" | "fps" | "has_audio" | "real_duration" | "bytes">;
@@ -307,6 +342,7 @@ export type Analysis = {
   recap?: Recap;
   vision?: { frames: FrameVision[]; model: string; gemini: number; local: number; cached: number; requests: number; errors: string[]; seconds: number };
   kit?: Kit;
+  cover?: Cover;
   timings?: Record<string, number>;
 };
 
@@ -361,6 +397,11 @@ export const reedit = (id: string, style: EditStyle): Promise<Status> =>
 /** F9 / F14: rescrie textele și calendarul, opțional cu alt ton (video-urile rămân). */
 export const rewriteTexts = (id: string, tone?: (typeof TONES)[number]): Promise<Status> =>
   isDemo(id) ? demoOnly() : request<Status>(`/projects/${id}/texts`, { method: "POST", body: JSON.stringify({ tone: tone ?? null }) });
+/** F13: reface coperta cu alt moment și / sau alt titlu (gol = numele evenimentului). Răspunde direct (~1 s). */
+export const makeCover = (id: string, moment?: string | null, title?: string | null): Promise<Cover> =>
+  isDemo(id) ? demoOnly() : request<Cover>(`/projects/${id}/cover`, { method: "POST", body: JSON.stringify({ moment: moment ?? null, title: title ?? null }) });
+/** F17: ce clipuri au fost filmate în același timp, după sunet (fără să proceseze proiectul). */
+export const syncClips = (id: string) => request<SyncResult & { clips: number; seconds: number }>(`/projects/${id}/sync`, { method: "POST" });
 export const getStatus = (id: string) => (isDemo(id) ? Promise.resolve(DEMO_STATUS) : request<Status>(`/projects/${id}/status`));
 export const getAnalysis = (id: string) => (isDemo(id) ? demoJson<Analysis>("analysis.json") : request<Analysis>(`/projects/${id}/analysis`));
 

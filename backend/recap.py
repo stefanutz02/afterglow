@@ -353,29 +353,80 @@ def align(lines: list[dict], starts: list[float], lengths: list[float], heard: l
 # ---------- 4. subtitrările ----------
 
 
-def groups(words: list[dict]) -> list[list[dict]]:
-    """Câte 1–3 cuvinte pe ecran; grupul se rupe la punctuație și la pauze."""
+SUBTITLE_STYLES = ("pop", "bold", "minimal", "karaoke")  # F15; „pop” = stilul de până acum, implicit
+YELLOW = "&H0000D7FF&"  # #FFD700 în ASS (&HBBGGRR&)
+
+
+def groups(words: list[dict], size: int = 3, gap: float = 0.35) -> list[list[dict]]:
+    """Câte 1–`size` cuvinte pe ecran; grupul se rupe la punctuație și la pauze."""
     out: list[list[dict]] = []
     for w in words:
         cur = out[-1] if out else None
-        if cur and len(cur) < 3 and w["start"] - cur[-1]["end"] < 0.35 and not re.search(r"[.!?,;:…]$", cur[-1]["text"]):
+        if cur and len(cur) < size and w["start"] - cur[-1]["end"] < gap and not re.search(r"[.!?,;:…]$", cur[-1]["text"]):
             cur.append(w)
         else:
             out.append([w])
     return out
 
 
-def subtitle_events(words: list[dict], ts, W: int, H: int, font_key: str, accent: str = "&H0047B5FF&") -> tuple[list[str], list[str]]:
+def _esc(text: str) -> str:
+    return text.replace("{", "(").replace("}", ")")
+
+
+def subtitle_events(words: list[dict], ts, W: int, H: int, font_key: str, accent: str = "&H0047B5FF&", mode: str = "pop") -> tuple[list[str], list[str]]:
+    """Subtitrările cuvânt cu cuvânt, în 4 stiluri (F15):
+    - pop: 1–3 cuvinte, cel spus acum în culoarea de accent, puțin mai mare (stilul de până acum);
+    - bold: galben, majuscule, contur negru gros, 1–2 cuvinte, cu „pop” la fiecare grup (stilul TikTok clasic);
+    - minimal: alb, mai mic, umbră fină, o frază scurtă jos, fără evidențiere;
+    - karaoke: rândul întreg alb, cuvântul spus se umple cu accentul de la stânga la dreapta (\\kf)."""
     import editor
 
+    mode = mode if mode in SUBTITLE_STYLES else "pop"
+    events: list[str] = []
+    y = round(H * 0.7)
+
+    def ends(gs: list[list[dict]], gi: int) -> float:
+        g_end = gs[gi][-1]["end"]
+        nxt = gs[gi + 1][0]["start"] if gi + 1 < len(gs) else g_end + 0.4
+        return nxt if nxt - g_end < 0.3 else g_end
+
+    if mode == "minimal":
+        style = [editor.ass_style("Sub", "inter", 44, "&H00FFFFFF", "&H00000000", 0, shadow=2, back="&H99000000")]
+        gs = groups(words, size=6, gap=0.5)
+        for gi, g in enumerate(gs):
+            text = " ".join(_esc(w["text"]) for w in g)
+            events.append(f"Dialogue: 3,{ts(g[0]['start'])},{ts(ends(gs, gi))},Sub,,0,0,0,,{{\\pos({W // 2},{round(H * 0.8)})\\fad(120,80)}}{text}")
+        return style, events
+
+    if mode == "karaoke":
+        # \\kf umple textul din SecondaryColour (alb) în PrimaryColour (accent), cuvânt cu cuvânt, pe durata lui
+        _, _, family, bold, italic = editor.FONTS.get(font_key, editor.FONTS["bricolage"])
+        style = [f"Style: Sub,{family},58,{accent},&H00FFFFFF,&H00000000,&H00000000,{bold},{italic},0,0,100,100,1,0,1,5,0,5,40,40,0,1"]
+        gs = groups(words, size=4, gap=0.45)
+        for gi, g in enumerate(gs):
+            start, parts, t = g[0]["start"], [], g[0]["start"]
+            for w in g:
+                lead = max(0, round((w["start"] - t) * 100))  # pauza dinaintea cuvântului: nimic nu se umple
+                if lead:
+                    parts.append(f"{{\\k{lead}}}")
+                parts.append(f"{{\\kf{max(1, round((w['end'] - w['start']) * 100))}}}{_esc(w['text'])} ")
+                t = w["end"]
+            events.append(f"Dialogue: 3,{ts(start)},{ts(ends(gs, gi))},Sub,,0,0,0,,{{\\pos({W // 2},{y})}}{''.join(parts).rstrip()}")
+        return style, events
+
+    if mode == "bold":
+        style = [editor.ass_style("Sub", "montserrat", 74, YELLOW, "&H00000000", 7, shadow=3, back="&H80000000")]
+        gs = groups(words, size=2, gap=0.3)
+        for gi, g in enumerate(gs):
+            text = " ".join(_esc(w["text"].upper()) for w in g)
+            events.append(f"Dialogue: 3,{ts(g[0]['start'])},{ts(ends(gs, gi))},Sub,,0,0,0,,"
+                          f"{{\\pos({W // 2},{y})\\fscx70\\fscy70\\t(0,90,\\fscx112\\fscy112)\\t(90,160,\\fscx100\\fscy100)}}{text}")
+        return style, events
+
     style = [editor.ass_style("Sub", font_key, 62, "&H00FFFFFF", "&H00000000", 5)]
-    events = []
     gs = groups(words)
     for gi, g in enumerate(gs):
-        g_end = g[-1]["end"]
-        nxt = gs[gi + 1][0]["start"] if gi + 1 < len(gs) else g_end + 0.4
-        if nxt - g_end < 0.3:
-            g_end = nxt
+        g_end = ends(gs, gi)
         for wi, w in enumerate(g):
             start = w["start"]
             end = g[wi + 1]["start"] if wi + 1 < len(g) else g_end
@@ -383,11 +434,11 @@ def subtitle_events(words: list[dict], ts, W: int, H: int, font_key: str, accent
                 continue
             parts = []
             for k, x in enumerate(g):
-                txt = x["text"].replace("{", "(").replace("}", ")")
+                txt = _esc(x["text"])
                 if k == wi:  # cuvântul spus acum: amber, puțin mai mare, cu pop scurt
                     parts.append(f"{{\\c{accent}\\fscx118\\fscy118\\t(0,90,\\fscx108\\fscy108)}}{txt}{{\\c&H00FFFFFF&\\fscx100\\fscy100}}")
                 else:
                     parts.append(txt)
             pop = "\\fscx92\\fscy92\\t(0,80,\\fscx100\\fscy100)" if wi == 0 else ""
-            events.append(f"Dialogue: 3,{ts(start)},{ts(end)},Sub,,0,0,0,,{{\\pos({W // 2},{round(H * 0.7)}){pop}}}{' '.join(parts)}")
+            events.append(f"Dialogue: 3,{ts(start)},{ts(end)},Sub,,0,0,0,,{{\\pos({W // 2},{y}){pop}}}{' '.join(parts)}")
     return style, events

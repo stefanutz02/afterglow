@@ -580,7 +580,8 @@ def make_edit(style: dict, project: dict, lang: str, moments: list[dict], audio:
     g = grid(audio, prepared, spec.card, target)
     plan = build(spec, content, g, moments, prepared, project, lang, base, source)
     plan["choice"] = choice
-    plan["style"] = {"preset": choice, "overrides": overrides, "brief": brief, "length": length, "ai_label": style.get("ai_label", True) is not False}
+    plan["style"] = {"preset": choice, "overrides": overrides, "brief": brief, "length": length, "ai_label": style.get("ai_label", True) is not False,
+                     "subtitles": style.get("subtitles") or "pop"}
     plan["requested"] = length
     if error:
         plan["error"] = error

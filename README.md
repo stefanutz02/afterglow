@@ -6,7 +6,7 @@ Afterglow transformă clipurile filmate cu telefonul la un concert sau festival 
 
 **Aplicația live:** https://afterglow.erainnovations.ro  ·  **API:** https://api-afterglow.erainnovations.ro/api/health  ·  **Diagnostic live:** https://afterglow.erainnovations.ro/diagnostic/
 
-Făcut de [Era Innovations](https://erainnovations.ro) la **Hackstage.ai 2026** (12–13 decembrie, HALO Events, București).  ·  Versiunea curentă: **0.18.0**
+Făcut de [Era Innovations](https://erainnovations.ro) la **Hackstage.ai 2026** (12–13 decembrie, HALO Events, București).  ·  Versiunea curentă: **0.19.0**
 
 ![Prima pagină](screenshots/readme/00-landing.jpg)
 
@@ -47,7 +47,9 @@ Organizatorul completează câteva detalii despre eveniment, urcă clipurile, ia
 4. **montează pe beat** un hype reel vertical 9:16, cu o singură pistă audio (clipul cel mai energic) și un stil ales din 6 preseturi sau de AI;
 5. **face un recap cu voce**: Gemini scrie scriptul, ElevenLabs citește, muzica scade sub voce, faster-whisper dă timpii pentru subtitrările cuvânt cu cuvânt;
 6. **scrie postările**: TikTok, Instagram Reels, YouTube Shorts (titlu + descriere), hashtag-uri, link de bilete și un **calendar pe 7 zile** (ce, unde, la ce oră, cu ce imagine);
-7. **arată de ce** a ales fiecare moment, pe curba de energie.
+7. **face coperta**: cel mai bun cadru + titlul mare, în 9:16 și 4:5;
+8. **recunoaște clipurile filmate în același timp** de pe telefoane diferite (după sunet) și păstrează cel mai bun unghi;
+9. **arată de ce** a ales fiecare moment, pe curba de energie, și dă **tot kitul într-un ZIP** (video, coperți, texte, calendar `.ics`).
 
 ## Ce face diferit
 
@@ -100,12 +102,12 @@ Pașii reali de pe server, cu progres la fiecare secundă: pregătirea clipurilo
 ![Procesare](screenshots/readme/02-procesare.jpg)
 
 ### 03 · Rezultat
-Playerul (hype reel / recap / copertă, cu descărcare), curba de energie cu momentele păstrate și, pentru fiecare moment, **de ce l-am ales** (scor, etichete, clipul sursă, intervalul). De aici se poate reface montajul în alt stil fără să reanalizăm clipurile („Editează din nou”), cu o previzualizare rapidă de 6 s.
+Playerul (hype reel / recap / copertă 9:16 sau 4:5, cu descărcare; coperta se poate reface cu alt cadru și alt titlu), curba de energie cu momentele păstrate și, pentru fiecare moment, **de ce l-am ales** (scor, etichete, clipul sursă, intervalul, „cel mai bun unghi din N” când mai multe telefoane au filmat același moment). De aici se poate reface montajul în alt stil fără să reanalizăm clipurile („Editează din nou”), cu o previzualizare rapidă de 6 s și 4 stiluri de subtitrare pentru recap. „Descarcă tot (ZIP)” dă tot kitul într-o arhivă.
 
 ![Rezultat](screenshots/readme/03-rezultat.jpg)
 
 ### 04 · Kit de postare
-Textele pentru fiecare rețea, cu limitele lor de caractere și buton de copiere, plus calendarul pe 7 zile. Tot kitul se descarcă dintr-un click.
+Textele pentru fiecare rețea, cu limitele lor de caractere și buton de copiere, plus calendarul pe 7 zile. Tot kitul se descarcă dintr-un click, ca ZIP: video-urile, coperțile, textele, calendarul `.ics` (se importă în Google / Apple Calendar), cadrele pentru carusel și `momente.csv`.
 
 ![Kit](screenshots/readme/04-kit.jpg)
 
@@ -146,6 +148,9 @@ Detalii care contează:
 - **Reguli anti-„AI slop” în cod:** cel puțin 75% tăieturi seci, efecte doar pe drop și pe cel mult 1 din 5 cadre, fiecare moment o singură dată (și momentele aproape identice sunt detectate), expunere potrivită între tăieturi, zoom sub-pixel fără tremur, text sobru pe beat, fără clișee („energie pură”, „de neuitat” etc. sunt filtrate în cod, nu doar în prompt).
 - **Recap-ul** e același montaj cu voce (A/B cu și fără voice over). Muzica scade sub voce (sidechain), whisper dă timpii, iar textul subtitrărilor e cel din script (fără greșeli de transcriere).
 - **Kitul (F9):** structura săptămânii o decide codul (ziua 1 reel pe TikTok, ziua 2 recap pe Reels, ziua 3 drop-ul pe Shorts, carusel, publicul, întrebare în Stories, bilete), iar Gemini scrie textele. Codul taie la limitele fiecărei rețele, scoate clișeele și pune link-ul de bilete unde trebuie.
+- **Multi-cameră (F17):** curba de onset a fiecărui clip (~43 de valori pe secundă) e corelată cu a celorlalte pe toate decalajele (FFT, corelație Pearson pe zona comună). O potrivire contează doar dacă vârful e clar peste vârfurile date de ritmul repetitiv (de cel puțin 1,6 ori) și zona comună are minim 5 s. Clipurile potrivite intră pe un timeline comun; două momente la sub 4 s unul de altul pe el sunt același moment din unghiuri diferite și rămâne doar unul.
+- **Coperta (F13):** cadrul îl alege codul (scor vizual, artificii / lumini / mulțime, expunere bună), titlul e în fontul și look-ul editului, cu gradient jos pentru lizibilitate; mărimea titlului se măsoară cu fontul real.
+- **Subtitrări (F15):** Pop, Bold galben, Minimal alb, Karaoke (ASS, randate de libass). Schimbarea doar a stilului reface doar recap-ul.
 - **Durata reel-ului / recap-ului** se poate alege (automat ~18 s, 15, 30, 45, 60 s), limitată de cel mai lung clip, pentru că muzica vine dintr-un singur clip.
 - **Totul rulează pe CPU**, pe un singur server, 720p / 30 fps, H.264. Un job odată, restul la coadă.
 
@@ -165,11 +170,16 @@ Detalii care contează:
 | F10 | Ecranul de rezultat cu curba și „de ce am ales asta” pe datele reale | ✅ |
 | F11 | Progres live cu estimare de timp din procesările anterioare | ✅ |
 | F12 | Mod demo: proiectul Hackstage procesat, încărcat instant, merge și fără server | ✅ |
+| F13 | Coperta: cel mai bun cadru + titlu mare, 9:16 și 4:5, alt cadru / titlu la alegere | ✅ |
+| F14 | Rescrie textele cu alt ton (video-urile rămân) | ✅ |
+| F15 | Stiluri de subtitrare: Pop, Bold galben, Minimal alb, Karaoke | ✅ |
+| F16 | Export ZIP: video, coperți, texte, calendar `.ics`, carusel, momente | ✅ |
+| F17 | Multi-cameră: clipurile filmate în același timp, sincronizate după sunet, cel mai bun unghi | ✅ |
 | — | Durată la alegere pentru reel/recap, eticheta AI opțională | ✅ |
 | — | „Editează din nou” în alt stil fără reanaliză + previzualizare rapidă de 6 s | ✅ |
 | — | Pagina `/diagnostic/` cu teste automate pe fiecare funcție | ✅ |
 
-**Nu facem (intenționat):** conturi, plăți, editor manual de timeline, postare directă pe rețele, aplicație mobilă. Ce urmează după hackathon: multi-cameră (sincronizare după sunet), brand kit (logo-uri de sponsori), programare automată a postărilor.
+**Nu facem (intenționat):** conturi, plăți, editor manual de timeline, postare directă pe rețele, aplicație mobilă. Ce urmează după hackathon: montaj multi-cameră pe aceeași pistă audio (tăieturi între unghiuri în timpul aceluiași moment), brand kit (logo-uri de sponsori), programare automată a postărilor.
 
 ## Cum răspunde la criteriile de jurizare
 
@@ -263,14 +273,16 @@ Dacă s-a schimbat `backend/nginx.conf`: copiezi doar ce s-a schimbat în `/etc/
 | `POST /api/projects/{id}/edit` | „Editează din nou”: alt `edit_style`, refăcute doar montajul, reel-ul și recap-ul |
 | `POST /api/projects/{id}/preview` | previzualizare rapidă: primele 6 s la 360p, fără să schimbe proiectul |
 | `POST /api/projects/{id}/texts` | (re)scrie textele și calendarul, opțional cu alt `tone`; video-urile rămân |
+| `POST /api/projects/{id}/cover` | reface coperta (9:16 + 4:5): `moment` (id-ul momentului, gol = cel mai bun cadru), `title` (gol = numele evenimentului) |
+| `POST /api/projects/{id}/sync` | multi-cameră: ce clipuri au fost filmate în același timp și cu ce decalaj (doar citește clipurile pregătite) |
 | `GET /api/editor` | preseturile, look-urile și fonturile |
 | `GET /api/diagnostics` | server, unelte, totaluri, limite, chei setate (fără valori), starea ElevenLabs (voci, model, credite) |
 
-`edit_style` = `{preset: "auto" | id, overrides: {...}, brief, length: 0 | 15 | 30 | 45 | 60, ai_label: true | false}`.
+`edit_style` = `{preset: "auto" | id, overrides: {...}, brief, length: 0 | 15 | 30 | 45 | 60, ai_label: true | false, subtitles: "pop" | "bold" | "minimal" | "karaoke"}`. Dacă la `/edit` se schimbă doar `subtitles`, se reface doar recap-ul.
 
 ## Unelte AI și open-source
 
-Claude Code (scrierea codului), Gemini API (analiza cadrelor, editorul AI, scriptul vocii, textele de postare), ElevenLabs (voce, elevenlabs.io), edge-tts (voce de rezervă), faster-whisper (timpii subtitrărilor), librosa (analiză audio), FFmpeg (video), mediabunny (comprimare în browser, MPL-2.0), Next.js, Tailwind CSS, Motion, GSAP (animații), FastAPI, SQLite, nginx, certbot (Let's Encrypt), Google Fonts (fonturi OFL). Fotografiile de pe prima pagină sunt de pe Unsplash.
+Claude Code (scrierea codului), Gemini API (analiza cadrelor, editorul AI, scriptul vocii, textele de postare), ElevenLabs (voce, elevenlabs.io), edge-tts (voce de rezervă), faster-whisper (timpii subtitrărilor), librosa (analiză audio), SciPy (corelația pentru multi-cameră), Pillow (măsurarea titlului copertei), FFmpeg (video), mediabunny (comprimare în browser, MPL-2.0), Next.js, Tailwind CSS, Motion, GSAP (animații), FastAPI, SQLite, nginx, certbot (Let's Encrypt), Google Fonts (fonturi OFL). Fotografiile de pe prima pagină sunt de pe Unsplash.
 
 ## Echipa
 

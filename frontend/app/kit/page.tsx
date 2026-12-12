@@ -10,6 +10,7 @@ import { useProject } from "@/lib/useProject";
 import { getAnalysis, getStatus, isDemo, LANGUAGES, projectFile, rewriteTexts, TONES, type Analysis, type Kit } from "@/lib/api";
 import { calendar as demoCalendar, fmt, posts as demoPosts } from "@/lib/demo";
 import { Stagger, Item } from "@/components/Stagger";
+import { exportZip, kitText, saveBlob } from "@/lib/exportKit";
 
 type PostView = { id: string; short: string; name: string; title?: string; text: string; tags: string; video: string; limit: number; count: number };
 type DayView = { key: string; day: string; n: number; img: string; imgs: string[]; title: string; text: string; asset: string; where: string; time: string; tickets: boolean; link?: string };
@@ -26,6 +27,7 @@ export default function KitPage() {
   const eventName = project?.name ?? "HACKSTAGE 2026";
   const language = project ? Math.max(0, LANGUAGES.indexOf(project.language)) : 0;
   const [tone, setTone] = useState(0);
+  const [zipping, setZipping] = useState<number | null>(null);
 
   const load = (id: string) => getAnalysis(id).then(setAnalysis).catch(() => {});
   useEffect(() => {
@@ -77,7 +79,22 @@ export default function KitPage() {
     setBusy(false);
   }
 
+  // F16: tot kitul într-un ZIP, făcut în browser (merge și pe demo, fără server)
+  async function downloadZip() {
+    if (!analysis) return;
+    setError("");
+    setZipping(0);
+    try {
+      const { blob, name } = await exportZip(project?.id ?? "demo", analysis, eventName, { generated: t.ai.generated, calTitle: t.kit.calTitle }, (f) => setZipping(Math.round(f * 100)));
+      saveBlob(blob, name);
+    } catch {
+      setError(t.result.zipFailed);
+    }
+    setZipping(null);
+  }
+
   function download() {
+    if (kit) return saveBlob(new Blob([kitText(eventName, kit, { generated: t.ai.generated, calTitle: t.kit.calTitle })], { type: "text/plain;charset=utf-8" }), "afterglow-kit.txt");
     const body = [
       `${eventName} · Afterglow`,
       `(${t.ai.generated})`,
@@ -95,9 +112,16 @@ export default function KitPage() {
   return (
     <div className="pt-12 pb-6 sm:pt-16">
       <PageHead kicker={`${eventName} · ${t.kit.kicker(t.event.languages[language], t.event.tones[kit ? Math.max(0, TONES.indexOf(kit.tone)) : tone].toLowerCase())}`} title={t.kit.title} step={4}>
-        <button onClick={download} className="btn btn-primary !min-h-14 !px-8 text-[1.05rem]">
-          <Icon name="down" size={17} /> {t.kit.download}
-        </button>
+        <div className="flex flex-col items-start gap-2 sm:items-end">
+          <button onClick={analysis ? downloadZip : download} disabled={zipping !== null} className="btn btn-primary !min-h-14 !px-8 text-[1.05rem]" title={t.kit.zipHint} data-zip>
+            <Icon name="down" size={17} /> {zipping !== null ? t.result.zipBusy(zipping) : analysis ? t.kit.zip : t.kit.download}
+          </button>
+          {analysis && (
+            <button onClick={download} className="text-[0.82rem] text-muted underline-offset-4 hover:text-ink hover:underline">
+              {t.kit.textOnly}
+            </button>
+          )}
+        </div>
       </PageHead>
 
       {/* F14: rescrie textele cu alt ton (video-urile rămân) */}

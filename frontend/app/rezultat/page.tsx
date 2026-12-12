@@ -7,7 +7,8 @@ import { Icon } from "@/components/Icon";
 import { PageHead } from "@/components/PageHead";
 import { useLang } from "@/lib/i18n";
 import { useProject } from "@/lib/useProject";
-import { DEFAULT_STYLE, getAnalysis, getStatus, isDemo, projectFile, reedit, TAG_LABELS, type Analysis, type EditStyle } from "@/lib/api";
+import { DEFAULT_STYLE, getAnalysis, getStatus, isDemo, makeCover, projectFile, reedit, TAG_LABELS, type Analysis, type EditStyle } from "@/lib/api";
+import { exportZip, saveBlob } from "@/lib/exportKit";
 import { EditStyleForm } from "@/components/EditStyle";
 import { BPM, byScore, CANDIDATES, CUTS, DURATION, energy, fmt, moments, recapLines } from "@/lib/demo";
 import { EnergyCurve } from "@/components/EnergyCurve";
@@ -17,7 +18,7 @@ import { Stagger, Item } from "@/components/Stagger";
 const avg = moments.reduce((s, m) => s + m.score, 0) / moments.length;
 const fmtTime = (s: number) => (s >= 60 ? `${Math.floor(s / 60)} min ${Math.round(s % 60)} s` : `${Math.round(s)} s`);
 
-type Why = { id: string; img: string; why: string; meta: string; score: number; used: boolean; bad: boolean; sub?: string };
+type Why = { id: string; img: string; why: string; meta: string; score: number; used: boolean; bad: boolean; sub?: string; angle?: string };
 
 export default function ResultPage() {
   const { t, lang } = useLang();
@@ -39,6 +40,26 @@ export default function ResultPage() {
   const file = (f: string) => `${projectFile(project!.id, f)}?v=${v}`;
   const reel = a?.reel ? { src: file(a.reel.file), poster: file(a.reel.poster), length: a.reel.real_duration } : null;
   const recap = a?.recap ? { src: file(a.recap.file), poster: file(a.recap.poster), length: a.recap.real_duration } : null;
+  // F13: coperta reală (9:16 / 4:5); proiectele de dinainte de F13 au doar cadrul din reel
+  const [coverKind, setCoverKind] = useState<"story" | "feed">("story");
+  const coverSrc = a?.cover?.files ? `${projectFile(project!.id, a.cover.files[coverKind])}?v=${a.cover.version}` : (reel?.poster ?? null);
+  const [zipping, setZipping] = useState<number | null>(null);
+  const [zipError, setZipError] = useState("");
+  async function downloadZip() {
+    if (!a || !project) return;
+    setZipError("");
+    setZipping(0);
+    try {
+      const { blob, name } = await exportZip(project.id, a, eventName, { generated: t.ai.generated, calTitle: t.kit.calTitle }, (f) => setZipping(Math.round(f * 100)));
+      saveBlob(blob, name);
+    } catch {
+      setZipError(t.result.zipFailed);
+    }
+    setZipping(null);
+  }
+  // F17: grupurile de clipuri filmate în același timp
+  const clipName = (id: string) => a?.preprocess?.clips[id]?.name ?? id;
+  const groups = a?.audio?.sync?.groups ?? [];
 
   // F10: curba și momentele reale; până se încarcă (sau fără server), datele demo scrise de mână
   const real = !!(a?.audio && a.moments);
@@ -60,6 +81,11 @@ export default function ResultPage() {
           why: m.reason,
           meta: [m.name, `${m.start.toFixed(1)}–${m.end.toFixed(1)} s`, ...m.tags.map((k) => TAG_LABELS[k]?.[lang] ?? k), ...(m.drop ? [t.result.drop] : [])].join(" · "),
           sub: `${t.result.sound} ${Math.round(m.audio * 100)}% · ${t.result.image} ${Math.round(m.visual * 100)}%`,
+          angle: m.angles?.length
+            ? m.angles.every((x) => x.hype === null || x.hype <= m.hype)
+              ? `${t.result.angleBest(m.angles.length + 1)} (${m.angles.map((x) => x.name).join(", ")})`
+              : t.result.angleAlso(m.angles.map((x) => x.name).join(", "))
+            : undefined,
           score: m.hype,
           used: used.has(m.id),
           bad: m.bad,
@@ -69,15 +95,30 @@ export default function ResultPage() {
   return (
     <div className="pt-12 pb-6 sm:pt-16">
       <PageHead kicker={`${eventName} · ${t.result.ready(fmtTime(total))}`} title={t.result.title} step={3}>
-        <Link href={project ? `/kit/?id=${project.id}` : "/kit/"} className="btn btn-primary !min-h-14 !px-8 text-[1.05rem]">
-          {t.result.kit} <Icon name="arrow" className="arrow" />
-        </Link>
+        <div className="flex flex-wrap items-center gap-3">
+          {a?.reel && (
+            <button onClick={downloadZip} disabled={zipping !== null} className="btn btn-ghost !min-h-14" title={t.kit.zipHint} data-zip>
+              <Icon name="down" size={16} /> {zipping !== null ? t.result.zipBusy(zipping) : t.result.zip}
+            </button>
+          )}
+          <Link href={project ? `/kit/?id=${project.id}` : "/kit/"} className="btn btn-primary !min-h-14 !px-8 text-[1.05rem]">
+            {t.result.kit} <Icon name="arrow" className="arrow" />
+          </Link>
+        </div>
       </PageHead>
 
       <Stagger className="mt-10 grid gap-6 lg:grid-cols-[minmax(0,0.36fr)_minmax(0,1fr)]">
         <Item>
           <Segmented id="result-tab" className="glass !p-1.5" options={t.result.tabs} value={tab} onChange={setTab} />
-          <Player tab={tab} eventName={eventName} reel={tab === 1 ? recap : reel} cover={reel?.poster ?? null} />
+          {zipError && (
+            <p className="mt-3 text-sm text-coral" role="alert">
+              {zipError}
+            </p>
+          )}
+          <Player tab={tab} eventName={eventName} reel={tab === 1 ? recap : reel} cover={coverSrc} coverKind={coverKind} />
+          {tab === 2 && a?.reel && project && (
+            <CoverPanel projectId={project.id} analysis={a} demo={demo} kind={coverKind} setKind={setCoverKind} eventName={eventName} onDone={() => load(project.id)} />
+          )}
         </Item>
 
         <div className="grid content-start gap-6">
@@ -117,6 +158,40 @@ export default function ResultPage() {
             </div>
           </Item>
 
+          {groups.length > 0 && (
+            <Item className="glass rounded-[28px] p-6 sm:p-8" data-multicam>
+              <p className="kicker">{t.result.multicamTitle}</p>
+              {groups.map((g) => {
+                const ids = Object.keys(g.offsets).sort((x, y) => g.offsets[x] - g.offsets[y]);
+                const start = Math.min(...ids.map((x) => g.offsets[x]));
+                return (
+                  <div key={g.ref} className="mt-4">
+                    <p className="leading-relaxed">{t.result.multicam(ids.length, ids.map(clipName).join(", "))}</p>
+                    {/* clipurile pe timeline-ul comun: unde se suprapun e același moment, din alt unghi */}
+                    <div className="mt-4 grid gap-1.5">
+                      {ids.map((id) => {
+                        const d = a?.preprocess?.clips[id]?.duration ?? 0;
+                        return (
+                          <div key={id} className="grid grid-cols-[7.5rem_1fr] items-center gap-3 text-[0.78rem]">
+                            <span className="num truncate text-muted">{clipName(id)}</span>
+                            <span className="inset-tint relative h-3 rounded-full">
+                              <span
+                                className="absolute inset-y-0 rounded-full bg-gradient-to-r from-amber to-coral"
+                                style={{ left: `${((g.offsets[id] - start) / g.span) * 100}%`, width: `${(d / g.span) * 100}%` }}
+                                title={t.result.offset(fmt(g.offsets[id] - start))}
+                              />
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+              <p className="mt-4 text-[0.82rem] text-muted">{t.result.multicamHint}</p>
+            </Item>
+          )}
+
           <Item className="glass rounded-[28px] p-6 sm:p-9">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h2 className="title text-[1.35rem]">{t.result.whyTitle}</h2>
@@ -146,6 +221,7 @@ export default function ResultPage() {
                         {m.sub && <span> · {m.sub}</span>}
                       </p>
                     )}
+                    {m.angle && <p className="num mt-1 text-[0.74rem] text-amber/90">◎ {m.angle}</p>}
                   </div>
                   <div className="text-right">
                     <p className="num text-2xl sm:text-3xl">{m.score.toFixed(1)}</p>
@@ -239,7 +315,7 @@ function RedoPanel({ projectId, edit, initial, onDone, maxClip }: { projectId: s
 }
 
 /** Previzualizare: până la randarea reală, trece prin momentele alese pe ritmul reel-ului. */
-function Player({ tab, eventName, reel, cover }: { tab: number; eventName: string; reel: { src: string; poster: string; length: number } | null; cover: string | null }) {
+function Player({ tab, eventName, reel, cover, coverKind = "story" }: { tab: number; eventName: string; reel: { src: string; poster: string; length: number } | null; cover: string | null; coverKind?: "story" | "feed" }) {
   const { t, lang } = useLang();
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
@@ -264,9 +340,9 @@ function Player({ tab, eventName, reel, cover }: { tab: number; eventName: strin
 
   if (tab === 2 && cover)
     return (
-      <div className="relative mt-4 aspect-[9/16] w-full overflow-hidden rounded-[30px] border border-white/10 bg-black shadow-[0_40px_100px_-30px_rgb(255_90_54/.3)] lg:max-h-[700px]">
+      <div className={`relative mt-4 w-full overflow-hidden rounded-[30px] border border-white/10 bg-black shadow-[0_40px_100px_-30px_rgb(255_90_54/.3)] lg:max-h-[700px] ${coverKind === "feed" ? "aspect-[4/5]" : "aspect-[9/16]"}`}>
         <img src={cover} alt="" className="absolute inset-0 h-full w-full object-cover" />
-        <a href={cover} download="afterglow-coperta.jpg" className="chip absolute top-4 right-4 !text-[0.8rem]">
+        <a href={cover} download={`afterglow-coperta-${coverKind === "feed" ? "4x5" : "9x16"}.jpg`} className="chip absolute right-4 bottom-4 !text-[0.8rem]">
           <Icon name="down" size={14} /> {t.result.downloadCover}
         </a>
       </div>
@@ -350,6 +426,69 @@ function Player({ tab, eventName, reel, cover }: { tab: number; eventName: strin
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/** F13: coperta. Formatul (story / feed), alt cadru dintre cele mai bune momente și alt titlu; ~1 s pe server. */
+function CoverPanel({ projectId, analysis, demo, kind, setKind, eventName, onDone }: {
+  projectId: string; analysis: Analysis; demo: boolean; kind: "story" | "feed"; setKind: (k: "story" | "feed") => void; eventName: string; onDone: () => void;
+}) {
+  const { t } = useLang();
+  const c = analysis.cover;
+  const items = analysis.moments?.items ?? [];
+  const choices = (c?.choices?.length ? c.choices : items.slice(0, 8).map((m) => m.id)).map((id) => items.find((m) => m.id === id)).filter((m) => !!m);
+  const [pick, setPick] = useState<string | null>(c && !c.auto ? c.moment : null);
+  const [title, setTitle] = useState(c && c.title !== eventName ? c.title : "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function redo() {
+    setBusy(true);
+    setError("");
+    try {
+      await makeCover(projectId, pick, title.trim() || null);
+      onDone();
+    } catch (e) {
+      setError(e instanceof Error && e.message ? e.message : t.result.coverFailed);
+    }
+    setBusy(false);
+  }
+
+  return (
+    <div className="glass mt-4 grid gap-4 rounded-[24px] p-5" data-cover>
+      {c?.files && <Segmented id="cover-kind" className="inset-tint !p-1" options={[t.result.coverStory, t.result.coverFeed]} value={kind === "story" ? 0 : 1} onChange={(i) => setKind(i ? "feed" : "story")} />}
+      {!c?.files && <p className="text-[0.82rem] text-muted">{t.result.coverMissing}</p>}
+      {c?.files && <p className="text-[0.82rem] text-muted">{c.auto ? t.result.coverAuto : c.reason}</p>}
+      {!demo && (
+        <>
+          <div className="grid gap-2">
+            <span className="text-[0.82rem] text-muted">{t.result.coverPick}</span>
+            <div className="grid grid-cols-4 gap-2">
+              {choices.map((m) => {
+                const on = (pick ?? c?.moment) === m.id;
+                return (
+                  <button key={m.id} type="button" aria-pressed={on} onClick={() => setPick(m.id)} className={`aspect-[3/4] overflow-hidden rounded-[10px] bg-black transition ${on ? "ring-2 ring-amber" : "opacity-70 hover:opacity-100"}`}>
+                    <img src={projectFile(projectId, m.frame)} alt="" className="h-full w-full object-cover" />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <label className="grid gap-2">
+            <span className="text-[0.82rem] text-muted">{t.result.coverTitle}</span>
+            <input className="field" value={title} maxLength={60} placeholder={eventName} onChange={(e) => setTitle(e.target.value)} />
+          </label>
+          <button type="button" className="btn btn-ghost justify-self-start" disabled={busy} onClick={redo}>
+            <Icon name="retry" size={16} /> {busy ? t.result.coverBusy : t.result.coverRedo}
+          </button>
+        </>
+      )}
+      {error && (
+        <p className="text-sm text-coral" role="alert">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

@@ -3,6 +3,7 @@ uvicorn[standard]
 python-dotenv
 python-multipart
 librosa
+scipy  # F17: corelația pentru multi-cameră (vine oricum cu librosa)
 soundfile
 numpy
 google-genai

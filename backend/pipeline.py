@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import audio
+import cover
 import db
 import media
 import editor
@@ -22,6 +23,7 @@ import kit
 import moments
 import recap
 import reel
+import sync
 import vision
 
 FPS = 30
@@ -249,7 +251,10 @@ def analyze_audio(project_id: str, results: dict) -> None:
             print(f"audio {project_id}/{cid}: {e!r}", flush=True)
             raise StepError(f"Nu am putut analiza sunetul din {c['name']}.") from e
         clips[cid]["name"] = c["name"]
+    onsets = {cid: c.pop("_onset") for cid, c in clips.items()}
     audio.normalize(clips)
+    # F17: clipurile filmate în același timp de pe telefoane diferite, puse pe un timeline comun
+    synced = sync.groups(onsets, {cid: c["duration"] for cid, c in clips.items()}) if len(clips) > 1 else {"pairs": [], "groups": []}
 
     anchor = audio.pick_anchor(clips)
     timeline: list[float] = []
@@ -266,6 +271,7 @@ def analyze_audio(project_id: str, results: dict) -> None:
         "beats": sum(len(c["beats"]) for c in clips.values()),
         "drops": sum(len(c["drops"]) for c in clips.values()),
         "timeline": {"energy": timeline, "offsets": offsets},
+        "sync": synced,
         "seconds": round(time.time() - started, 2),
     }
     progress.set(1, f"{len(clips)}/{len(clips)}", force=True)
@@ -397,7 +403,35 @@ def render_reel(project_id: str, results: dict) -> None:
         "bytes": out.stat().st_size,
         "seconds": round(time.time() - started, 2),
     }
+    make_cover(project_id, results)
     progress.set(1, f"{len(p['cuts'])}", force=True)
+
+
+def make_cover(project_id: str, results: dict, moment_id: str | None = None, title: str | None = None) -> dict:
+    """F13: coperta (9:16 și 4:5) în fontul și look-ul editului. La refacerea reel-ului păstrează alegerea organizatorului.
+    Nu oprește procesarea: fără copertă, reel-ul rămâne bun."""
+    base = project_dir(project_id)
+    with db.connect() as conn:
+        project = dict(conn.execute("SELECT name, artist, date, city, language FROM projects WHERE id = ?", (project_id,)).fetchone())
+    old = results.get("cover") or {}
+    if moment_id is None and title is None and not old.get("auto", True):
+        moment_id, title = old.get("moment"), old.get("title")
+    known = {m["id"] for m in results["moments"]["items"]}
+    if moment_id is not None and moment_id not in known:
+        moment_id = None
+    started = time.time()
+    try:
+        out = cover.make(project, "en" if project["language"] == "en" else "ro", results["moments"]["items"], results["preprocess"]["clips"],
+                         base, results["reel"], reel.ai_label(results["reel"].get("style")), moment_id, title)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError, KeyError) as e:
+        print(f"cover {project_id}: {type(e).__name__}: {(getattr(e, 'stderr', b'') or b'')[-300:]!r}", flush=True)
+        results["cover"] = {**old, "error": "Nu am putut face coperta."}
+        return results["cover"]
+    out["auto"] = out["auto"] and title is None
+    out["version"] = old.get("version", 0) + 1  # pentru ?v= în UI: browserul nu ține coperta veche
+    out["seconds"] = round(time.time() - started, 2)
+    results["cover"] = out
+    return out
 
 
 def render_recap(project_id: str, results: dict) -> None:
@@ -461,7 +495,8 @@ def render_recap(project_id: str, results: dict) -> None:
     card_line = (rp.get("card") or {}).get("line") or CARD_LINE[lang]
     # subtitrările în fontul editului; textele editorului rămân doar în reel (aici vorbește vocea)
     accent = editor.accent_of({**(rp.get("spec") or {}), "grade": rp.get("grade")})
-    styles, events = recap.subtitle_events(words, reel._ts, reel.W, reel.H, rp.get("font") or "bricolage", accent)
+    sub_style = (results["reel"].get("style") or {}).get("subtitles") or "pop"
+    styles, events = recap.subtitle_events(words, reel._ts, reel.W, reel.H, rp.get("font") or "bricolage", accent, sub_style)
     reel.write_ass(ass, rp, card_line, project["name"], label=label, extra=(styles, events), with_texts=False)
     out, poster = base / "out" / "recap.mp4", base / "out" / "recap.jpg"
     try:
@@ -481,6 +516,7 @@ def render_recap(project_id: str, results: dict) -> None:
         "lines": [{**line, "start": s, "end": round(s + ln, 3)} for line, s, ln in zip(lines, starts, lens)],
         "words": words,
         "words_source": words_source,
+        "subtitles": sub_style,
         "heard": " ".join(w["text"] for w in heard),
         "tts": {"provider": "elevenlabs" if eleven else "edge", "voices": sorted(voices), "speed": round(speed, 3), "model": recap.eleven_model() if eleven else None, "fallback": fallback},
         "whisper": recap.whisper_model_name(),
@@ -546,6 +582,15 @@ def write_texts(project_id: str, results: dict, tone: str | None = None) -> None
     out = kit.write(project, lang, results["moments"]["items"], "recap" in results, tone or _tone.pop(project_id, None))
     results["kit"] = {**out, "seconds": round(time.time() - started, 2)}
     progress.set(1, out["source"], force=True)
+
+
+def set_subtitles(project_id: str, mode: str) -> None:
+    """F15: doar stilul subtitrărilor se schimbă; editul rămâne același, recap-ul se reface cu noul stil."""
+    results = read_results(project_id)
+    for key in ("edit", "reel"):
+        if isinstance(results.get(key), dict):
+            results[key]["style"] = {**(results[key].get("style") or {}), "subtitles": mode}
+    write_results(project_id, results)
 
 
 _tone: dict[str, str] = {}  # „Rescrie cu alt ton” (F14): tonul cerut, doar pentru rularea următoare
