@@ -6,7 +6,7 @@ Afterglow transformă clipurile filmate cu telefonul la un concert sau festival 
 
 **Aplicația live:** https://afterglow.erainnovations.ro  ·  **API:** https://api-afterglow.erainnovations.ro/api/health  ·  **Diagnostic live:** https://afterglow.erainnovations.ro/diagnostic/
 
-Făcut de [Era Innovations](https://erainnovations.ro) la **Hackstage.ai 2026** (12–13 decembrie, HALO Events, București).  ·  Versiunea curentă: **0.17.1**
+Făcut de [Era Innovations](https://erainnovations.ro) la **Hackstage.ai 2026** (12–13 decembrie, HALO Events, București).  ·  Versiunea curentă: **0.18.0**
 
 ![Prima pagină](screenshots/readme/00-landing.jpg)
 
@@ -74,7 +74,7 @@ Textul de deschidere („POV: ești la Hackstage 2026”) e scris de Gemini din 
 
 ## Ecranele
 
-Interfața e bilingvă (RO / EN, comutator în bara de sus sau `?lang=en`), cu un design propriu: „lumina de după concert”, panouri de sticlă peste o aură caldă, curba de energie ca element principal pe aproape fiecare ecran.
+Capturile de mai jos (procesare, rezultat, kit) arată **proiectul demo Hackstage**: date reale, produse de pipeline, copiate static în site, ca să se deschidă instant și fără server (`/rezultat/?id=demo`). Interfața e bilingvă (RO / EN, comutator în bara de sus sau `?lang=en`), cu un design propriu: „lumina de după concert”, panouri de sticlă peste o aură caldă, curba de energie ca element principal pe aproape fiecare ecran.
 
 ### 00 · Prima pagină
 Ce face produsul, în câteva secunde: telefonul din dreapta taie între momente pe ritmul muzicii.
@@ -161,11 +161,11 @@ Detalii care contează:
 | F6 | Hype score și selecția momentelor, aliniate pe beat | ✅ |
 | F7 | Hype reel 9:16 pe beat, 6 preseturi de stil, editor AI | ✅ |
 | F8 | Recap cu voce (ElevenLabs / edge-tts), ducking, subtitrări cuvânt cu cuvânt | ✅ |
-| F9 | Texte pentru TikTok / Reels / Shorts + calendar pe 7 zile + rescriere cu alt ton | ✅ backend · ecranul în lucru |
-| F10 | Ecranul de rezultat cu curba și „de ce am ales asta” pe datele reale | 🔧 în lucru |
-| F11 | Progres live cu estimare de timp din procesările anterioare | ✅ backend · ecranul în lucru |
-| F12 | Mod demo: proiectul Hackstage procesat, încărcat instant, merge și fără server | 🔧 în lucru |
-| — | Durată la alegere pentru reel/recap, eticheta AI opțională | ✅ backend · ecranul în lucru |
+| F9 | Texte pentru TikTok / Reels / Shorts + calendar pe 7 zile + rescriere cu alt ton | ✅ |
+| F10 | Ecranul de rezultat cu curba și „de ce am ales asta” pe datele reale | ✅ |
+| F11 | Progres live cu estimare de timp din procesările anterioare | ✅ |
+| F12 | Mod demo: proiectul Hackstage procesat, încărcat instant, merge și fără server | ✅ |
+| — | Durată la alegere pentru reel/recap, eticheta AI opțională | ✅ |
 | — | „Editează din nou” în alt stil fără reanaliză + previzualizare rapidă de 6 s | ✅ |
 | — | Pagina `/diagnostic/` cu teste automate pe fiecare funcție | ✅ |
 
@@ -212,7 +212,7 @@ npm run dev          # http://localhost:3000
 npm run build        # site-ul static în frontend/out/
 ```
 
-Link-uri utile: `/eveniment/#demo` încarcă clipurile demo; `?lang=en` deschide varianta în engleză; `/diagnostic/` testează API-ul.
+Link-uri utile: `/rezultat/?id=demo` deschide proiectul demo Hackstage (merge și fără server); `/eveniment/#demo` încarcă clipurile demo; `?lang=en` deschide varianta în engleză; `/diagnostic/` testează API-ul.
 
 **Publicare pe DirectAdmin:** `bash frontend/scripts/zip.sh` face build-ul și scoate `zips/afterglow-frontend-v<versiune>.zip`; în File Manager → `public_html/` urci zip-ul și dai **Extract** acolo (conține și `.htaccess`).
 
