@@ -16,11 +16,13 @@ from pathlib import Path
 import audio
 import db
 import media
+import vision
 
 FPS = 30
 SHORT_SIDE = 720
 FRAME_EVERY = 2  # secunde între cadrele pentru analiza vizuală
 WAV_RATE = 22050  # rata implicită din librosa
+VISION_BUDGET = 36  # cadre trimise la Gemini pe proiect (free tier: ~6 cereri)
 
 _executor = ThreadPoolExecutor(max_workers=1)
 _queue: list[str] = []
@@ -214,7 +216,59 @@ def analyze_audio(project_id: str, results: dict) -> None:
     progress.set(1, f"{len(clips)}/{len(clips)}", force=True)
 
 
-STEPS = [("preprocess", preprocess), ("audio", analyze_audio)]
+def analyze_frames(project_id: str, results: dict) -> None:
+    """F5: scor 0–10, etichete și cadre proaste, doar pentru cadrele din secundele cu energie mare."""
+    progress = Progress(project_id, "vision")
+    base = project_dir(project_id)
+    started = time.time()
+    picked = vision.pick_frames(results["preprocess"]["clips"], results["audio"]["clips"], VISION_BUDGET)
+    # cache: un cadru deja văzut de Gemini nu se mai trimite (limita free tier)
+    cache = {f["frame"]: f for f in results.get("vision", {}).get("frames", []) if f["source"] == "gemini"}
+    use_gemini = vision.has_key()
+    out: dict[str, dict] = {}
+    todo = []
+    for f in picked:
+        if f["frame"] in cache:
+            out[f["frame"]] = {**cache[f["frame"]], **f}
+        else:
+            todo.append(f)
+    cached, requests, errors = len(out), 0, []
+    progress.set(cached / len(picked), f"{cached}/{len(picked)}", force=True)
+
+    for i in range(0, len(todo), vision.BATCH):
+        batch = todo[i : i + vision.BATCH]
+        scores, source = None, "local"
+        if use_gemini:
+            try:
+                scores, source = vision.gemini_batch([base / f["frame"] for f in batch]), "gemini"
+                requests += 1
+            except vision.VisionError as e:
+                # cota sau rețeaua: restul cadrelor primesc scor local, procesarea nu se oprește
+                print(f"vision {project_id}: {e}", flush=True)
+                errors.append(str(e))
+                use_gemini = False
+        if scores is None:
+            scores = [vision.local_score(base / f["frame"]) for f in batch]
+        for f, score in zip(batch, scores):
+            out[f["frame"]] = {**f, **score.model_dump(exclude={"frame"}), "source": source}
+        done = cached + i + len(batch)
+        progress.set(done / len(picked), f"{done}/{len(picked)}", force=True)
+
+    frames = sorted(out.values(), key=lambda f: (f["clip"], f["t"]))
+    gemini = sum(f["source"] == "gemini" for f in frames)
+    results["vision"] = {
+        "frames": frames,
+        "model": vision.model_name() if gemini else "",
+        "gemini": gemini,
+        "local": len(frames) - gemini,
+        "cached": cached,
+        "requests": requests,
+        "errors": errors,
+        "seconds": round(time.time() - started, 2),
+    }
+
+
+STEPS = [("preprocess", preprocess), ("audio", analyze_audio), ("vision", analyze_frames)]
 
 
 def _run(project_id: str) -> None:

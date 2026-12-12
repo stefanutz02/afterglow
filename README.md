@@ -8,18 +8,18 @@ Uneltele de clipuri existente aleg momentele după ce se *vorbește*. La un conc
 
 Făcut de [Era Innovations](https://erainnovations.ro) la Hackstage.ai 2026.
 
-**Versiunea curentă: 0.6.0** · istoricul complet în `CHANGELOG.md`.
+**Versiunea curentă: 0.7.0** · istoricul complet în `CHANGELOG.md`.
 
-## Screenshot-uri (v0.6.0)
+## Screenshot-uri (v0.7.0)
 
 | Prima pagină | Eveniment + upload |
 |---|---|
-| ![Prima pagină](screenshots/v0.6.0/00-landing.png) | ![Eveniment](screenshots/v0.6.0/01-eveniment.png) |
+| ![Prima pagină](screenshots/v0.7.0/00-landing.png) | ![Eveniment](screenshots/v0.7.0/01-eveniment.png) |
 | **Procesare live** | **Rezultat** |
-| ![Procesare](screenshots/v0.6.0/02-procesare.png) | ![Rezultat](screenshots/v0.6.0/03-rezultat.png) |
+| ![Procesare](screenshots/v0.7.0/02-procesare.png) | ![Rezultat](screenshots/v0.7.0/03-rezultat.png) |
 | **Kit de postare** | **Pe telefon** |
-| ![Kit](screenshots/v0.6.0/04-kit.png) | ![Mobil](screenshots/v0.6.0/05-mobil-rezultat.png) |
-| ![Diagnostic](screenshots/v0.6.0/06-diagnostic.png) | |
+| ![Kit](screenshots/v0.7.0/04-kit.png) | ![Mobil](screenshots/v0.7.0/05-mobil-rezultat.png) |
+| ![Diagnostic](screenshots/v0.7.0/06-diagnostic.png) | |
 
 ## Structura
 
@@ -82,11 +82,13 @@ Pentru frontend-ul local legat de API-ul local: `NEXT_PUBLIC_API_URL=http://loca
 | `DELETE /api/projects/{id}/clips/{clip}` | șterge un clip |
 | `POST /api/projects/{id}/process` | pornește procesarea în fundal (F3 acum, pașii următori pe rând) |
 | `GET /api/projects/{id}/status` | statusul pentru polling: pas, progres, eroare, timp |
-| `GET /api/projects/{id}/analysis` | rezultatele (`project.json`): fișiere preprocesate, analiza audio (BPM, beat-uri, curba de energie, drop-uri, clipul ancoră), timpi |
+| `GET /api/projects/{id}/analysis` | rezultatele (`project.json`): fișiere preprocesate, analiza audio (BPM, beat-uri, curba de energie, drop-uri, clipul ancoră), scorurile Gemini pe cadre, timpi |
 | `GET /api/projects/{id}/files/{cale}` | fișiere generate din `work/` și `out/` |
 | `GET /api/diagnostics` | server, unelte, totaluri, limite, ce chei sunt setate (fără valori) |
 
 Baza de date e SQLite, un singur fișier: `DATA_DIR/afterglow.db` (pe server `/srv/afterglow/data/afterglow.db`), creat automat la pornire.
+
+Promptul pentru Gemini e în `backend/prompts/vision.md` (se poate edita fără restart). Modelul se alege cu `GEMINI_MODEL` (implicit `gemini-3.5-flash-lite`).
 
 Variabile în `.env`: `FRONTEND_ORIGINS` (domeniile frontend-ului, separate prin virgulă, pentru CORS), `DATA_DIR`, plus cheile pentru Gemini și ElevenLabs.
 

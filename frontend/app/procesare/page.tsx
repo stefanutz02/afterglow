@@ -6,7 +6,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useLang, Rich } from "@/lib/i18n";
 import { useEvent } from "@/lib/event";
 import { useProjectLoad } from "@/lib/useProject";
-import { getAnalysis, getStatus, startProcessing, type Analysis, type Status } from "@/lib/api";
+import { getAnalysis, getStatus, projectFile, startProcessing, TAG_LABELS, type Analysis, type Status } from "@/lib/api";
 import { BPM, CANDIDATES, DURATION, energy, moments } from "@/lib/demo";
 import { EnergyCurve } from "@/components/EnergyCurve";
 
@@ -51,15 +51,22 @@ export default function ProcessingPage() {
 
   // Când analiza audio (F4) e gata, curba și BPM-ul vin din clipurile reale.
   const audioDone = !!status && (status.status === "done" || (status.steps.indexOf(status.step) > status.steps.indexOf("audio") && status.steps.includes("audio")));
+  const finished = status?.status === "done";
   useEffect(() => {
-    if (real && audioDone && !analysis) getAnalysis(project.id).then(setAnalysis).catch(() => {});
-  }, [real, audioDone]);
+    if (real && audioDone) getAnalysis(project.id).then(setAnalysis).catch(() => {});
+  }, [real, audioDone, finished]);
   const audio = analysis?.audio;
   const curve = audio && audio.timeline.energy.length > 1 ? audio.timeline.energy : energy;
   const drops = audio
     ? Object.entries(audio.clips).flatMap(([cid, c]) => c.drops.map((d) => ({ id: `${cid}-${d.t}`, t: audio.timeline.offsets[cid] + d.t })))
     : null;
   const bpm = audio ? Math.round(audio.bpm) : BPM;
+  // F5: cadrele văzute de Gemini, cele mai bune primele (momentele finale vin în F6)
+  const vis = analysis?.vision;
+  const realCards = (vis?.frames ?? [])
+    .filter((f) => !f.bad)
+    .sort((a, b) => b.score - a.score)
+    .map((f) => ({ id: f.frame, img: projectFile(project!.id, f.frame), score: f.score, tags: f.tags.map((k) => ({ ...TAG_LABELS[k], key: k })) }));
 
   const realEnd = real && status?.steps.length ? STEP_ENDS[status.steps.length - 1] : 0;
   const simulating = loaded && (!real || status?.status === "done");
@@ -85,6 +92,8 @@ export default function ProcessingPage() {
   const done = p >= 1;
   const curveP = Math.min(1, Math.max(0, (p - 0.3) / 0.4));
   const found = moments.filter((m) => m.t / DURATION <= curveP).sort((a, b) => a.t - b.t);
+  const cards = real ? realCards.slice(0, 4).reverse() : found.map((m) => ({ id: m.id, img: m.img, score: m.score, tags: m.tags.map((x) => ({ ...x, key: x.en })) }));
+  const goodCount = real ? realCards.filter((c) => c.score >= 7).length : found.length;
   const clipCount = project?.clips.length || clips.length || 6;
 
   const details = [
@@ -92,7 +101,13 @@ export default function ProcessingPage() {
       ? t.processing.queued(status.queue)
       : `${real && status?.message && status.status !== "done" ? status.message : clipCount} ${t.event.clips.toLowerCase()} · 720p · 30 fps`,
     audio ? `${audio.beats} beat · ${bpm} BPM · ${audio.drops} drop` : real || p <= 0.08 ? t.processing.steps[1][1] : `412 beat · ${BPM} BPM · 4 drop`,
-    `${Math.round(curveP * CANDIDATES)} / ${CANDIDATES} · ${t.processing.steps[2][1]}`,
+    vis
+      ? `${vis.frames.length} ${t.processing.steps[2][1]} · ${vis.gemini ? "Gemini" : t.processing.localScore}`
+      : status?.step === "vision" && status.status === "processing"
+        ? `${status.message} · ${t.processing.steps[2][1]}`
+        : real
+          ? t.processing.steps[2][1]
+          : `${Math.round(curveP * CANDIDATES)} / ${CANDIDATES} · ${t.processing.steps[2][1]}`,
   ];
 
   return (
@@ -166,8 +181,8 @@ export default function ProcessingPage() {
               </div>
               <dl className="grid grid-cols-3 gap-8">
                 {[
-                  [String(found.length), t.processing.found],
-                  [found.length ? Math.max(...found.map((m) => m.score)).toFixed(1) : "–", t.processing.best],
+                  [real && !vis ? "–" : String(goodCount), t.processing.found],
+                  [cards.length ? Math.max(...cards.map((m) => m.score)).toFixed(1) : "–", t.processing.best],
                   [(real ? !!audio : p > 0.2) && bpm ? String(bpm) : "–", t.processing.bpm],
                 ].map(([k, v]) => (
                   <div key={v}>
@@ -190,7 +205,7 @@ export default function ProcessingPage() {
               <p className="text-sm text-muted">{t.processing.scoreHint}</p>
             </div>
             <ul className="mt-6 grid grid-cols-2 gap-4 md:grid-cols-4">
-              {found.slice(-4).map((m) => (
+              {cards.slice(-4).map((m) => (
                 <motion.li
                   key={m.id}
                   layout
@@ -204,12 +219,12 @@ export default function ProcessingPage() {
                   <span className="chip num absolute top-3 left-3 !text-[0.8rem]">{m.score.toFixed(1)}</span>
                   <div className="absolute bottom-3 left-3 flex flex-wrap gap-1.5">
                     {m.tags.map((tag) => (
-                      <span key={tag.en} className="chip chip-hot">{tag[lang]}</span>
+                      <span key={tag.key} className="chip chip-hot">{tag[lang]}</span>
                     ))}
                   </div>
                 </motion.li>
               ))}
-              {Array.from({ length: Math.max(0, 4 - found.length) }, (_, i) => (
+              {Array.from({ length: Math.max(0, 4 - cards.length) }, (_, i) => (
                 <li key={`empty-${i}`} className="grid aspect-[16/10] place-items-center rounded-[18px] border border-dashed border-white/10 text-sm text-muted/70">
                   <motion.span animate={{ opacity: [0.4, 1, 0.4] }} transition={{ duration: 2, repeat: Infinity }}>
                     {t.processing.searching}

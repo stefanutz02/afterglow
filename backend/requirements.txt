@@ -5,3 +5,5 @@ python-multipart
 librosa
 soundfile
 numpy
+google-genai
+pillow

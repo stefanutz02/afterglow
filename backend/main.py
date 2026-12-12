@@ -23,7 +23,7 @@ import pipeline
 
 load_dotenv(find_dotenv())
 
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 STARTED = time.time()
 
 MAX_CLIPS = 10
@@ -356,7 +356,7 @@ def diagnostics():
             "memory_mb": memory_mb(),
             "disk_gb": {"total": round(disk.total / 1e9, 1), "free": round(disk.free / 1e9, 1)},
         },
-        "tools": {"ffmpeg": media.tool_version("ffmpeg"), "ffprobe": media.tool_version("ffprobe"), **package_versions("librosa", "numpy")},
+        "tools": {"ffmpeg": media.tool_version("ffmpeg"), "ffprobe": media.tool_version("ffprobe"), **package_versions("librosa", "numpy", "google-genai")},
         "steps": [name for name, _ in pipeline.STEPS],
         "storage": {
             "data_dir": str(path.resolve()),

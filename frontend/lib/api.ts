@@ -109,6 +109,27 @@ export type AudioClip = {
   peak_db: number;
 };
 
+export const TAG_LABELS: Record<string, { ro: string; en: string }> = {
+  fireworks: { ro: "Artificii", en: "Fireworks" },
+  confetti: { ro: "Confetti", en: "Confetti" },
+  lights: { ro: "Lumini", en: "Lights" },
+  crowd: { ro: "Mulțime", en: "Crowd" },
+  hands_up: { ro: "Mâini sus", en: "Hands up" },
+  artist: { ro: "Artist", en: "Artist" },
+};
+
+export type FrameVision = {
+  clip: string;
+  frame: string; // cale relativă, pentru projectFile()
+  t: number;
+  energy: number;
+  score: number; // 0–10
+  tags: string[];
+  bad: boolean;
+  reason: string;
+  source: "gemini" | "local";
+};
+
 export type Analysis = {
   preprocess?: { clips: Record<string, PreparedClip>; seconds: number; footage_seconds: number };
   audio?: {
@@ -120,6 +141,7 @@ export type Analysis = {
     timeline: { energy: number[]; offsets: Record<string, number> };
     seconds: number;
   };
+  vision?: { frames: FrameVision[]; model: string; gemini: number; local: number; cached: number; requests: number; errors: string[]; seconds: number };
   timings?: Record<string, number>;
 };
 
@@ -157,7 +179,7 @@ export type Diagnostics = {
   version: string;
   uptime_s: number;
   server: { python: string; os: string; cpus: number; load: number[]; memory_mb: { total?: number; available?: number }; disk_gb: { total: number; free: number } };
-  tools: { ffmpeg: string; ffprobe: string; librosa: string; numpy: string };
+  tools: { ffmpeg: string; ffprobe: string; librosa: string; numpy: string; "google-genai": string };
   steps: string[];
   storage: { data_dir: string; data_dir_writable: boolean; db_mb: number };
   totals: { projects: number; clips: number; clips_gb: number; clips_minutes: number };

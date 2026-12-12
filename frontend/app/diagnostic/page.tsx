@@ -6,12 +6,12 @@ import { motion } from "motion/react";
 import { useLang, Rich } from "@/lib/i18n";
 import {
   API_URL, ApiError, createProject, deleteClip, deleteProject, fileUrl, getAnalysis, getDiagnostics, getHealth, getProject, processAndWait, projectFile,
-  startProcessing, uploadClip, type AudioClip, type Diagnostics, type PreparedClip, type ProjectInput, type ServerClip, type Status,
+  startProcessing, TAG_LABELS, uploadClip, type AudioClip, type FrameVision, type Diagnostics, type PreparedClip, type ProjectInput, type ServerClip, type Status,
 } from "@/lib/api";
 import { Stagger, Item } from "@/components/Stagger";
 import { EnergyCurve } from "@/components/EnergyCurve";
 
-const TESTS = ["health", "f1create", "f1get", "f1invalid", "f1missing", "f3empty", "f2txt", "f2corrupt", "f2upload", "f2thumb", "f3run", "f3files", "f4audio", "f2delete", "cleanup"] as const;
+const TESTS = ["health", "f1create", "f1get", "f1invalid", "f1missing", "f3empty", "f2txt", "f2corrupt", "f2upload", "f2thumb", "f3run", "f3files", "f4audio", "f5vision", "f2delete", "cleanup"] as const;
 type TestId = (typeof TESTS)[number];
 type TestState = { status: "pending" | "running" | "ok" | "fail"; ms?: number; detail?: string };
 
@@ -121,6 +121,16 @@ export default function DiagnosticPage() {
         if (drop === undefined || Math.abs(drop - 3) > 1) throw new Error(`drop la ${drop ?? "–"} s, trebuia la 3 s`);
         return `${Math.round(c.tempo)} BPM · ${c.beats.length} beat · drop la ${drop} s · ${c.energy.length} s de curbă · ${a.seconds} s`;
       },
+      // cu cheie pe server, cadrele trebuie să fi trecut prin Gemini; fără cheie e acceptat scorul local
+      f5vision: async () => {
+        const v = (await getAnalysis(need(ctx.id))).vision;
+        const frames = v?.frames.filter((f) => f.clip === need(ctx.clip).id) ?? [];
+        if (!v || !frames.length) throw new Error("niciun cadru analizat");
+        const keyOn = !!(await getDiagnostics()).config.gemini_key;
+        if (keyOn && !v.gemini) throw new Error(v.errors[0] || "cheia e setată, dar Gemini nu a răspuns");
+        const best = frames.reduce((a, b) => (b.score > a.score ? b : a));
+        return `${frames.length} cadre · ${v.gemini ? `Gemini ${v.model} · ${v.requests} cereri` : "scor local (fără cheie)"} · max ${best.score}${best.tags.length ? ` (${best.tags.join(", ")})` : ""} · ${v.seconds} s`;
+      },
       f2delete: async () => {
         await deleteClip(need(ctx.id), need(ctx.clip).id);
         const left = (await getProject(need(ctx.id))).clips.length;
@@ -206,6 +216,7 @@ export default function DiagnosticPage() {
             <Row k={t.diag.disk} v={diag ? `${diag.server.disk_gb.free} / ${diag.server.disk_gb.total} GB` : "–"} good={diag ? diag.server.disk_gb.free > 5 : undefined} />
             <Row k={t.diag.python} v={diag?.server.python ?? "–"} />
             <Row k={t.diag.os} v={diag?.server.os ?? "–"} />
+            <Row k="google-genai" v={diag ? diag.tools["google-genai"] || t.diag.no : "–"} good={diag ? !!diag.tools["google-genai"] : undefined} />
             <Row k="librosa" v={diag ? diag.tools.librosa || t.diag.no : "–"} good={diag ? !!diag.tools.librosa : undefined} />
             <Row k={t.diag.ffmpeg} v={diag?.tools.ffmpeg.replace("ffmpeg version ", "").split(" ")[0] || t.diag.no} good={diag ? !!diag.tools.ffmpeg && !!diag.tools.ffprobe : undefined} />
           </dl>
@@ -294,6 +305,8 @@ function ManualUpload({ onDone }: { onDone: () => void }) {
   const [job, setJob] = useState<Status | null>(null);
   const [prepared, setPrepared] = useState<Record<string, PreparedClip>>({});
   const [heard, setHeard] = useState<Record<string, AudioClip>>({});
+  const [seen, setSeen] = useState<FrameVision[]>([]);
+  const [visionInfo, setVisionInfo] = useState("");
 
   async function preprocess() {
     if (!projectId) return;
@@ -304,6 +317,8 @@ function ManualUpload({ onDone }: { onDone: () => void }) {
       const a = await getAnalysis(projectId);
       setPrepared(a.preprocess?.clips ?? {});
       setHeard(a.audio?.clips ?? {});
+      setSeen(a.vision?.frames ?? []);
+      setVisionInfo(a.vision ? `${a.vision.gemini ? `Gemini ${a.vision.model}` : t.diag.localOnly} · ${a.vision.requests} ${t.diag.requests} · ${a.vision.seconds} s${a.vision.errors[0] ? ` · ${a.vision.errors[0]}` : ""}` : "");
     } catch (e) {
       setError(e instanceof ApiError ? `${e.status} · ${e.detail}` : String(e));
     }
@@ -337,6 +352,7 @@ function ManualUpload({ onDone }: { onDone: () => void }) {
     setResults([]);
     setPrepared({});
     setHeard({});
+    setSeen([]);
     onDone();
   }
 
@@ -400,6 +416,7 @@ function ManualUpload({ onDone }: { onDone: () => void }) {
             </dl>
             {prepared[clip.id] && <PreparedView projectId={projectId!} c={prepared[clip.id]} />}
             {heard[clip.id] && <AudioView c={heard[clip.id]} />}
+            {seen.some((f) => f.clip === clip.id) && <VisionView projectId={projectId!} frames={seen.filter((f) => f.clip === clip.id)} info={visionInfo} />}
           </motion.li>
         ))}
       </ul>
@@ -448,6 +465,31 @@ function AudioView({ c }: { c: AudioClip }) {
           <EnergyCurve data={c.energy} moments={c.drops.map((d) => ({ id: String(d.t), t: d.t }))} height={90} axis />
         </div>
       )}
+    </div>
+  );
+}
+
+/** F5: fiecare cadru trimis la analiză, cu scorul, etichetele și motivul; cadrele proaste apar estompate. */
+function VisionView({ projectId, frames, info }: { projectId: string; frames: FrameVision[]; info: string }) {
+  const { t, lang } = useLang();
+  return (
+    <div className="col-span-2 border-t border-line pt-3">
+      <p className="kicker">{t.diag.visionOut}</p>
+      <p className="num mt-1 text-[0.78rem] text-muted">{info}</p>
+      <ul className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {frames.map((f) => (
+          <li key={f.frame} className={`overflow-hidden rounded-[10px] border border-white/10 ${f.bad ? "opacity-40" : ""}`} title={f.reason}>
+            <div className="relative">
+              <img src={projectFile(projectId, f.frame)} alt="" className="aspect-video w-full object-cover" />
+              <span className="chip num absolute top-1.5 left-1.5 !px-2 !py-0.5 !text-[0.72rem]">{f.score.toFixed(1)}</span>
+              <span className="num absolute top-1.5 right-1.5 rounded bg-black/60 px-1.5 text-[0.68rem]">{f.t} s</span>
+            </div>
+            <p className="px-2 py-1.5 text-[0.72rem] leading-snug text-muted">
+              {f.bad ? `✕ ${t.diag.badFrame}` : f.tags.map((k) => TAG_LABELS[k]?.[lang] ?? k).join(" · ") || "–"}
+            </p>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
