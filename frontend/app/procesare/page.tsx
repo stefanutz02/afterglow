@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useLang, Rich } from "@/lib/i18n";
 import { useEvent } from "@/lib/event";
+import { useProject } from "@/lib/useProject";
 import { BPM, CANDIDATES, DURATION, energy, moments } from "@/lib/demo";
 import { EnergyCurve } from "@/components/EnergyCurve";
 
@@ -16,7 +17,8 @@ const REAL_SECONDS = 171; // cât ar dura procesarea reală, pentru estimarea af
 
 export default function ProcessingPage() {
   const { t, lang } = useLang();
-  const { form, clips } = useEvent();
+  const { clips } = useEvent();
+  const project = useProject();
   const [p, setP] = useState(0);
 
   useEffect(() => {
@@ -42,7 +44,7 @@ export default function ProcessingPage() {
       <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <p className="kicker">
-            {form.name || "HACKSTAGE 2026 · Ziua 1"} · {clipCount} {t.event.clips.toLowerCase()}
+            {project?.name ?? "HACKSTAGE 2026 · Ziua 1"} · {clipCount} {t.event.clips.toLowerCase()}
           </p>
           <h1 className="display mt-4 text-[clamp(2.2rem,4.4vw,3.6rem)]">
             <Rich text={t.processing.title} />
@@ -152,7 +154,7 @@ export default function ProcessingPage() {
       <AnimatePresence>
         {done && (
           <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ type: "spring", bounce: 0, visualDuration: 0.5 }} className="mt-10 flex justify-end">
-            <Link href="/rezultat/" className="btn btn-primary !min-h-16 px-9 text-lg">
+            <Link href={project ? `/rezultat/?id=${project.id}` : "/rezultat/"} className="btn btn-primary !min-h-16 px-9 text-lg">
               {t.processing.see} <span className="arrow">→</span>
             </Link>
           </motion.div>

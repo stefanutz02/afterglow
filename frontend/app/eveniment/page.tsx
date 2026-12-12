@@ -8,6 +8,8 @@ import { useEvent, type Clip, type EventForm } from "@/lib/event";
 import { clips as demoClips, fmt } from "@/lib/demo";
 import { Segmented } from "@/components/Segmented";
 import { Stagger, Item } from "@/components/Stagger";
+import { createProject, LANGUAGES, TONES } from "@/lib/api";
+import { rememberProject } from "@/lib/useProject";
 
 const MAX_CLIPS = 10;
 const MAX_SECONDS = 60;
@@ -43,6 +45,10 @@ export default function EventPage() {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [submitError, setSubmitError] = useState("");
+  const [nameMissing, setNameMissing] = useState(false);
+  const nameRef = useRef<HTMLInputElement>(null);
 
   const set = <K extends keyof EventForm>(k: K, v: EventForm[K]) => setForm({ ...form, [k]: v });
 
@@ -78,6 +84,33 @@ export default function EventPage() {
     if (location.hash === "#demo" && clips.length === 0) loadDemo();
   }, []);
 
+  // F1: proiectul se salvează în baza de date de pe server, apoi mergem la procesare cu id-ul lui
+  async function submit() {
+    if (!form.name.trim()) {
+      setNameMissing(true);
+      nameRef.current?.focus();
+      return;
+    }
+    setSaving(true);
+    setSubmitError("");
+    try {
+      const project = await createProject({
+        name: form.name,
+        artist: form.artist,
+        date: form.date,
+        city: form.city,
+        tickets: form.tickets,
+        language: LANGUAGES[form.language],
+        tone: TONES[form.tone],
+      });
+      rememberProject(project.id);
+      router.push(`/procesare/?id=${project.id}`);
+    } catch {
+      setSubmitError(t.event.saveError);
+      setSaving(false);
+    }
+  }
+
   const total = clips.reduce((s, c) => s + c.duration, 0);
   const estimate = Math.max(1, Math.round(total / 90));
   const left = MAX_CLIPS - clips.length;
@@ -108,7 +141,19 @@ export default function EventPage() {
           <h2 className="font-[family-name:var(--font-display)] text-xl font-semibold">{t.event.about}</h2>
           <div className="mt-6 grid gap-5">
             <Field label={t.event.name}>
-              <input className="field" value={form.name} onChange={(e) => set("name", e.target.value)} placeholder="HACKSTAGE 2026 · Ziua 1" />
+              <input
+                ref={nameRef}
+                className={`field ${nameMissing ? "!border-coral/70" : ""}`}
+                value={form.name}
+                onChange={(e) => {
+                  set("name", e.target.value);
+                  setNameMissing(false);
+                }}
+                placeholder="HACKSTAGE 2026 · Ziua 1"
+                aria-invalid={nameMissing}
+                maxLength={120}
+              />
+              {nameMissing && <span className="text-sm text-coral">{t.event.nameRequired}</span>}
             </Field>
             <div className="grid grid-cols-[1.4fr_1fr] gap-4">
               <Field label={t.event.artist}>
@@ -253,9 +298,17 @@ export default function EventPage() {
             </div>
           ))}
         </dl>
-        <button onClick={() => router.push("/procesare/")} disabled={clips.length < 3} className="btn btn-primary !min-h-16 px-9 text-lg" title={clips.length < 3 ? t.event.needClips : undefined}>
-          {clips.length < 3 ? t.event.needClips : t.event.submit} <span className="arrow">→</span>
-        </button>
+        <div className="flex flex-col items-stretch gap-3 sm:items-end">
+          <button onClick={submit} disabled={clips.length < 3 || saving} className="btn btn-primary !min-h-16 px-9 text-lg">
+            {clips.length < 3 ? t.event.needClips : saving ? t.event.saving : t.event.submit}
+            {saving ? <span className="spin h-5 w-5 rounded-full border-2 border-black/20 border-t-black/70" /> : <span className="arrow">→</span>}
+          </button>
+          {submitError && (
+            <p className="text-sm text-coral" role="alert">
+              {submitError}
+            </p>
+          )}
+        </div>
       </div>
     </div>
   );

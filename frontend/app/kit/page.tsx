@@ -3,14 +3,17 @@
 import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useLang, Rich } from "@/lib/i18n";
-import { useEvent } from "@/lib/event";
+import { useProject } from "@/lib/useProject";
+import { LANGUAGES, TONES } from "@/lib/api";
 import { calendar, fmt, posts } from "@/lib/demo";
 import { Stagger, Item } from "@/components/Stagger";
 
 export default function KitPage() {
   const { t, lang } = useLang();
-  const { form } = useEvent();
-  const eventName = form.name || "HACKSTAGE 2026";
+  const project = useProject();
+  const eventName = project?.name ?? "HACKSTAGE 2026";
+  const language = project ? LANGUAGES.indexOf(project.language) : 0;
+  const tone = project ? TONES.indexOf(project.tone) : 0;
 
   const fullText = (p: (typeof posts)[number]) => [p.title?.[lang], p.text[lang], p.tags].filter(Boolean).join("\n\n");
 
@@ -35,7 +38,7 @@ export default function KitPage() {
       <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <p className="kicker">
-            {eventName} · {t.kit.kicker(t.event.languages[form.language], t.event.tones[form.tone].toLowerCase())}
+            {eventName} · {t.kit.kicker(t.event.languages[language], t.event.tones[tone].toLowerCase())}
           </p>
           <h1 className="display mt-4 text-[clamp(2.2rem,4.4vw,3.6rem)]">
             <Rich text={t.kit.title} />

@@ -8,17 +8,17 @@ Uneltele de clipuri existente aleg momentele după ce se *vorbește*. La un conc
 
 Făcut de [Era Innovations](https://erainnovations.ro) la Hackstage.ai 2026.
 
-**Versiunea curentă: 0.2.2** · istoricul complet în `CHANGELOG.md`.
+**Versiunea curentă: 0.3.0** · istoricul complet în `CHANGELOG.md`.
 
-## Screenshot-uri (v0.2.2)
+## Screenshot-uri (v0.3.0)
 
 | Prima pagină | Eveniment + upload |
 |---|---|
-| ![Prima pagină](screenshots/v0.2.2/00-landing.png) | ![Eveniment](screenshots/v0.2.2/01-eveniment.png) |
+| ![Prima pagină](screenshots/v0.3.0/00-landing.png) | ![Eveniment](screenshots/v0.3.0/01-eveniment.png) |
 | **Procesare live** | **Rezultat** |
-| ![Procesare](screenshots/v0.2.2/02-procesare.png) | ![Rezultat](screenshots/v0.2.2/03-rezultat.png) |
+| ![Procesare](screenshots/v0.3.0/02-procesare.png) | ![Rezultat](screenshots/v0.3.0/03-rezultat.png) |
 | **Kit de postare** | **Pe telefon** |
-| ![Kit](screenshots/v0.2.2/04-kit.png) | ![Mobil](screenshots/v0.2.2/05-mobil-rezultat.png) |
+| ![Kit](screenshots/v0.3.0/04-kit.png) | ![Mobil](screenshots/v0.3.0/05-mobil-rezultat.png) |
 
 ## Structura
 
@@ -29,7 +29,7 @@ backend/    FastAPI. Toate rutele încep cu /api/.
 
 Frontend-ul e un site static (HTML/CSS/JS) găzduit pe DirectAdmin. Backend-ul rulează separat pe serverul Contabo (`https://api-afterglow.erainnovations.ro/api/...`); frontend-ul îl găsește prin `NEXT_PUBLIC_API_URL`.
 
-Deocamdată ecranele merg pe proiectul demo HACKSTAGE, iar procesarea e simulată. API-ul e pornit (`/api/health`); legarea ecranelor la el vine în versiunile următoare.
+Evenimentul (F1) se salvează în baza de date de pe server. Clipurile, procesarea și rezultatele merg încă pe proiectul demo HACKSTAGE (procesarea e simulată) până la F2+.
 
 ## Frontend
 
@@ -64,8 +64,18 @@ Le pune în `screenshots/v<versiune>/` (folderul nu intră în repo). Folosește
 ```bash
 cd backend
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-.venv/bin/uvicorn main:app --reload --port 8710   # GET /api/health
+DATA_DIR=./data .venv/bin/uvicorn main:app --reload --port 8710   # http://localhost:8710/api/docs
 ```
+
+Pentru frontend-ul local legat de API-ul local: `NEXT_PUBLIC_API_URL=http://localhost:8710` în `frontend/.env.local`.
+
+| Rută | Ce face |
+|---|---|
+| `GET /api/health` | starea serverului: versiune, FFmpeg, `DATA_DIR` |
+| `POST /api/projects` | creează evenimentul (F1): `name` (obligatoriu), `artist`, `date`, `city`, `tickets`, `language` (`ro`/`en`/`both`), `tone` (`energic`/`elegant`/`amuzant`) |
+| `GET /api/projects/{id}` | evenimentul salvat |
+
+Baza de date e SQLite, un singur fișier: `DATA_DIR/afterglow.db` (pe server `/srv/afterglow/data/afterglow.db`), creat automat la pornire.
 
 Variabile în `.env`: `FRONTEND_ORIGINS` (domeniile frontend-ului, separate prin virgulă, pentru CORS), `DATA_DIR`, plus cheile pentru Gemini și ElevenLabs.
 
@@ -81,6 +91,8 @@ uv pip install --python /srv/afterglow/venv/bin/python -r backend/requirements.t
 pm2 restart afterglow-api
 curl -s https://api-afterglow.erainnovations.ro/api/health
 ```
+
+Backup la baza de date: `sqlite3 /srv/afterglow/data/afterglow.db ".backup /srv/afterglow/data/afterglow-$(date +%F-%H%M).db"`.
 
 Dacă s-a schimbat `backend/nginx.conf`: copiezi doar ce s-a schimbat în `/etc/nginx/sites-available/api-afterglow.conf` (fișierul de pe server are și blocurile SSL adăugate de certbot, nu-l suprascrie), apoi `nginx -t && systemctl reload nginx`.
 

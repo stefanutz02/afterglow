@@ -68,6 +68,9 @@ const ro = {
     outputLabel: "ce primești",
     submit: "Creează aftermovie-ul",
     needClips: "Adaugă cel puțin 3 clipuri",
+    saving: "Salvez evenimentul",
+    nameRequired: "Scrie numele evenimentului.",
+    saveError: "Nu am putut salva evenimentul. Verifică internetul și încearcă din nou.",
   },
   processing: {
     title: "Ascultăm concertul. *Încă puțin.*",
@@ -192,6 +195,9 @@ const en: Dict = {
     outputLabel: "what you get",
     submit: "Create the aftermovie",
     needClips: "Add at least 3 clips",
+    saving: "Saving the event",
+    nameRequired: "Enter the event name.",
+    saveError: "We couldn't save the event. Check your connection and try again.",
   },
   processing: {
     title: "Listening to the show. *Almost there.*",

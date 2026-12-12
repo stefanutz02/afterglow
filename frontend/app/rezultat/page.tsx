@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useLang, Rich } from "@/lib/i18n";
-import { useEvent } from "@/lib/event";
+import { useProject } from "@/lib/useProject";
 import { BPM, byScore, CANDIDATES, CUTS, DURATION, energy, fmt, moments, recapLines } from "@/lib/demo";
 import { EnergyCurve } from "@/components/EnergyCurve";
 import { Segmented } from "@/components/Segmented";
@@ -15,10 +15,10 @@ const avg = moments.reduce((s, m) => s + m.score, 0) / moments.length;
 
 export default function ResultPage() {
   const { t, lang } = useLang();
-  const { form } = useEvent();
+  const project = useProject();
   const [tab, setTab] = useState(1);
   const [active, setActive] = useState<string | null>(null);
-  const eventName = form.name || "HACKSTAGE 2026 · Ziua 1";
+  const eventName = project?.name ?? "HACKSTAGE 2026 · Ziua 1";
 
   return (
     <div className="pt-12 pb-6 sm:pt-16">
@@ -31,7 +31,7 @@ export default function ResultPage() {
             <Rich text={t.result.title} />
           </h1>
         </div>
-        <Link href="/kit/" className="btn btn-primary !min-h-14 self-start px-8 text-[1.05rem] lg:self-auto">
+        <Link href={project ? `/kit/?id=${project.id}` : "/kit/"} className="btn btn-primary !min-h-14 self-start px-8 text-[1.05rem] lg:self-auto">
           {t.result.kit} <span className="arrow">→</span>
         </Link>
       </div>
