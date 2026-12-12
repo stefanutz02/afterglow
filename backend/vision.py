@@ -15,13 +15,13 @@ BATCH = 6  # cadre pe cerere
 RETRIES = 3
 TIMEOUT_MS = 60_000  # o cerere blocată nu ține procesarea în loc
 
-Tag = Literal["fireworks", "confetti", "lights", "crowd", "hands_up", "artist"]
+Tag = Literal["fireworks", "confetti", "lights", "crowd", "hands_up", "artist", "wide", "people"]
 
 
 class FrameScore(BaseModel):
     frame: int = Field(description="numărul cadrului, ca în „Cadrul N”")
     score: float = Field(ge=0, le=10)
-    tags: list[Tag] = Field(default_factory=list, max_length=3)
+    tags: list[Tag] = Field(default_factory=list, max_length=4)
     bad: bool = False
     reason: str = ""
 

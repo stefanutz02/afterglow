@@ -116,6 +116,8 @@ export const TAG_LABELS: Record<string, { ro: string; en: string }> = {
   crowd: { ro: "Mulțime", en: "Crowd" },
   hands_up: { ro: "Mâini sus", en: "Hands up" },
   artist: { ro: "Artist", en: "Artist" },
+  wide: { ro: "Cadru larg", en: "Wide shot" },
+  people: { ro: "Oameni", en: "People" },
 };
 
 export type FrameVision = {
@@ -163,7 +165,20 @@ export type Reel = {
   has_audio: boolean;
   bytes: number;
   seconds: number;
-  cuts: { at: number; duration: number; moment: string; clip: string; name: string; src: number; hype: number; loudness: number }[];
+  cuts: {
+    at: number;
+    duration: number;
+    role: "opener" | "wide" | "people" | "closer";
+    moment: string;
+    clip: string;
+    name: string;
+    src: number;
+    hype: number;
+    tags: string[];
+    flash: boolean;
+  }[];
+  /** finalul de 2 s (eveniment + bilete), doar la reel-uri de cel puțin 10 s */
+  card: { at: number; duration: number; clip: string; src: number } | null;
 };
 
 export type Analysis = {

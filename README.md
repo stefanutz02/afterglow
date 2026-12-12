@@ -8,7 +8,7 @@ Uneltele de clipuri existente aleg momentele după ce se *vorbește*. La un conc
 
 Făcut de [Era Innovations](https://erainnovations.ro) la Hackstage.ai 2026.
 
-**Versiunea curentă: 0.9.1** · istoricul complet în `CHANGELOG.md`.
+**Versiunea curentă: 0.10.0** · istoricul complet în `CHANGELOG.md`.
 
 ## Screenshot-uri (v0.9.0)
 

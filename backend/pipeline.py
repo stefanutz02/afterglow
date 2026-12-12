@@ -281,25 +281,32 @@ def pick_moments(project_id: str, results: dict) -> None:
     progress.set(1, f"{len(picked['items'])}/{picked['target']}", force=True)
 
 
+CARD_LINE = {  # rândul de sub numele evenimentului, pe finalul de 2 s
+    "ro": ("Bilete: {t}", "Ne vedem la anul!"),
+    "en": ("Tickets: {t}", "See you next year!"),
+}
+
+
 def render_reel(project_id: str, results: dict) -> None:
-    """F7: hype reel 9:16 de 15–20 s, tăiat pe beat, cu sunetul ancorei și „Made with AI”."""
+    """F7: hype reel 9:16 după rețetă (12–15 tăieturi pe beat, text din prima secundă, final de 2 s), cu „Made with AI”."""
     progress = Progress(project_id, "reel")
     started = time.time()
     base = project_dir(project_id)
     (base / "out").mkdir(parents=True, exist_ok=True)
     with db.connect() as conn:
-        name = conn.execute("SELECT name FROM projects WHERE id = ?", (project_id,)).fetchone()[0]
+        project = dict(conn.execute("SELECT name, tickets, language FROM projects WHERE id = ?", (project_id,)).fetchone())
 
     p = reel.plan(results["moments"]["items"], results["audio"], results["preprocess"]["clips"])
-    title = base / "work" / "title.txt"  # fișier, nu text în filtru: numele poate avea ghilimele sau două puncte
-    title.write_text(name)
-    title_size = max(30, min(60, int(1050 / max(1, len(name)))))
+    with_tickets, without = CARD_LINE["en" if project["language"] == "en" else "ro"]
+    card_line = with_tickets.format(t=project["tickets"]) if project["tickets"] else without
+    # textul de început e deocamdată numele evenimentului; F9 îl poate înlocui cu un hook scris de Gemini
+    ass = base / "work" / "reel.ass"
+    reel.write_ass(ass, project["name"], project["name"], card_line, p)
     out, poster = base / "out" / "reel.mp4", base / "out" / "reel.jpg"
     try:
-        run_ffmpeg(reel.ffmpeg_args(p, results["preprocess"]["clips"], base, title, title_size, out), p["duration"], lambda f: progress.set(0.95 * f, f"{len(p['cuts'])}"))
+        run_ffmpeg(reel.ffmpeg_args(p, results["preprocess"]["clips"], base, ass, out), p["duration"], lambda f: progress.set(0.95 * f, f"{len(p['cuts'])}"))
         info = media.probe(out)
-        best = max(p["cuts"], key=lambda c: c["hype"])
-        media.thumbnail(out, poster, at=best["at"] + best["duration"] / 2)
+        media.thumbnail(out, poster, at=min(1.2, p["duration"] / 2))  # coperta: primul cadru, cu textul scris
     except (RuntimeError, subprocess.TimeoutExpired, media.InvalidVideo) as e:
         print(f"reel {project_id}: {e}", flush=True)
         raise StepError("Nu am putut monta hype reel-ul.") from e

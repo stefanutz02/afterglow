@@ -10,7 +10,7 @@ AUDIO_WEIGHT = 0.6
 VISUAL_WEIGHT = 0.4
 DROP_BONUS = 0.05  # pe scara 0–1
 DROP_WINDOW = 4  # secunde după un drop în care segmentul primește bonusul
-MIN_MOMENTS, MAX_MOMENTS = 6, 10
+MIN_MOMENTS, MAX_MOMENTS = 6, 12  # reel-ul are 12–15 tăieturi: momentele continuă în clip, dar varietatea contează
 MIN_GAP = 4  # secunde între două momente din același clip
 BEATS_PER_MOMENT = 4
 
@@ -66,7 +66,7 @@ def select(cands: list[dict], clips: list[str], target: int) -> list[dict]:
 def pick(vision_frames: list[dict], audio: dict, prepared: dict) -> dict:
     cands = candidates(vision_frames, audio["clips"])
     clips = list(prepared)
-    target = max(MIN_MOMENTS, min(MAX_MOMENTS, 2 * len(clips)))
+    target = max(MIN_MOMENTS, min(MAX_MOMENTS, 3 * len(clips)))
     chosen = select(cands, clips, target)
 
     items = []

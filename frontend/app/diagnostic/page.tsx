@@ -520,15 +520,28 @@ function ReelView({ projectId, reel }: { projectId: string; reel: Reel }) {
         </p>
         <ol className="mt-3 space-y-1 text-[0.8rem]">
           {reel.cuts.map((c) => (
-            <li key={c.at} className="num grid grid-cols-[3.4rem_3.2rem_1fr_2.4rem] gap-2 text-muted">
+            <li key={c.at} className="num grid grid-cols-[3.4rem_3.2rem_4rem_1fr_2.4rem] gap-2 text-muted">
               <span className="text-ink">{c.at.toFixed(2)}</span>
               <span>+{c.duration.toFixed(2)}</span>
+              <span className={c.role === "opener" || c.role === "closer" ? "text-amber" : ""}>
+                {c.role}
+                {c.flash ? " ⚡" : ""}
+              </span>
               <span className="truncate">
                 {c.name} @ {c.src.toFixed(1)} s
               </span>
               <span className="text-right text-amber">{c.hype.toFixed(1)}</span>
             </li>
           ))}
+          {reel.card && (
+            <li className="num grid grid-cols-[3.4rem_3.2rem_4rem_1fr_2.4rem] gap-2 text-muted">
+              <span className="text-ink">{reel.card.at.toFixed(2)}</span>
+              <span>+{reel.card.duration.toFixed(2)}</span>
+              <span className="text-amber">final</span>
+              <span className="truncate">{t.diag.reelCard}</span>
+              <span />
+            </li>
+          )}
         </ol>
       </div>
     </div>
