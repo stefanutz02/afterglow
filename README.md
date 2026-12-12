@@ -2,38 +2,208 @@
 
 **Concertul s-a terminat. Content-ul abia începe.**
 
-Organizatorul urcă 3–10 clipuri filmate cu telefonul la concert, iar Afterglow scoate în câteva minute un kit de promovare pe o săptămână: hype reel tăiat pe beat, recap cu voce și subtitrări, texte pentru TikTok, Instagram Reels și YouTube Shorts și un calendar de postare pe 7 zile.
+Afterglow transformă clipurile filmate cu telefonul la un concert sau festival într-un **kit de promovare gata de postat pentru o săptămână**: hype reel tăiat pe beat, recap cu voce și subtitrări, texte pentru TikTok, Instagram Reels și YouTube Shorts și un calendar de postare pe 7 zile. Organizatorul urcă 3–10 clipuri; în câteva minute are tot.
 
-Uneltele de clipuri existente aleg momentele după ce se *vorbește*. La un concert aproape nu se vorbește. Afterglow alege după **energia muzicii și a publicului** (beat-uri, volum, drop-uri, plus lumini, artificii și mâini sus în imagine), **taie pe beat** și **arată de ce** a ales fiecare moment, pe curba de energie.
+**Aplicația live:** https://afterglow.erainnovations.ro  ·  **API:** https://api-afterglow.erainnovations.ro/api/health  ·  **Diagnostic live:** https://afterglow.erainnovations.ro/diagnostic/
 
-Făcut de [Era Innovations](https://erainnovations.ro) la Hackstage.ai 2026.
+Făcut de [Era Innovations](https://erainnovations.ro) la **Hackstage.ai 2026** (12–13 decembrie, HALO Events, București).  ·  Versiunea curentă: **0.17.1**
 
-**Versiunea curentă: 0.17.1** · istoricul complet în `CHANGELOG.md`.
+![Prima pagină](screenshots/readme/00-landing.jpg)
 
-## Screenshot-uri (v0.17.1)
+---
 
-| Prima pagină | Eveniment + upload |
+## Cuprins
+
+1. [Problema](#problema)
+2. [Soluția](#soluția)
+3. [Ce face diferit](#ce-face-diferit)
+4. [Rezultat real, făcut la Hackstage](#rezultat-real-făcut-la-hackstage)
+5. [Ecranele](#ecranele)
+6. [Cum funcționează (pipeline-ul)](#cum-funcționează-pipeline-ul)
+7. [Funcții și stadiu](#funcții-și-stadiu)
+8. [Cum răspunde la criteriile de jurizare](#cum-răspunde-la-criteriile-de-jurizare)
+9. [AI responsabil](#ai-responsabil)
+10. [Arhitectură și stack](#arhitectură-și-stack)
+11. [Rulare locală și deploy](#rulare-locală-și-deploy)
+12. [API](#api)
+13. [Unelte AI și open-source](#unelte-ai-și-open-source)
+14. [Echipa](#echipa)
+
+---
+
+## Problema
+
+După fiecare concert, organizatorul are zeci de clipuri de pe telefoane și o fereastră scurtă în care publicul încă vrea să vadă seara din nou. Un aftermovie bun cere un editor video, câteva ore de montaj, apoi texte separate pentru fiecare rețea și un plan de postare. Festivalurile mici și cluburile nu au omul ăsta, așa că momentul trece și postările vin târziu sau deloc. Iar fără postări bune după eveniment, ediția următoare se vinde mai greu.
+
+Uneltele de clipuri cu AI care există (Opus Clip, Vizard, Submagic etc.) aleg momentele după **ce se vorbește**: transcriu vocea și caută fraze bune. La un concert aproape nu se vorbește. Acolo contează drop-ul, luminile și mulțimea care sare.
+
+## Soluția
+
+Organizatorul completează câteva detalii despre eveniment, urcă clipurile, iar Afterglow:
+
+1. **ascultă muzica** fiecărui clip: beat-uri, BPM, volum, drop-uri și o curbă de energie secundă cu secundă;
+2. **se uită la imagine** doar acolo unde energia e mare (Gemini vision): artificii, confetti, lumini, mâini sus, artistul pe scenă, cadre mișcate sau întunecate de evitat;
+3. **alege momentele** cu un hype score (60% sunet, 40% imagine, bonus pe drop), din clipuri diferite, fără repetări;
+4. **montează pe beat** un hype reel vertical 9:16, cu o singură pistă audio (clipul cel mai energic) și un stil ales din 6 preseturi sau de AI;
+5. **face un recap cu voce**: Gemini scrie scriptul, ElevenLabs citește, muzica scade sub voce, faster-whisper dă timpii pentru subtitrările cuvânt cu cuvânt;
+6. **scrie postările**: TikTok, Instagram Reels, YouTube Shorts (titlu + descriere), hashtag-uri, link de bilete și un **calendar pe 7 zile** (ce, unde, la ce oră, cu ce imagine);
+7. **arată de ce** a ales fiecare moment, pe curba de energie.
+
+## Ce face diferit
+
+| | Unelte de clipuri existente | Afterglow |
+|---|---|---|
+| Cum aleg momentele | după transcrierea vocii | după **energia muzicii și a publicului** + ce se vede în cadru |
+| Unde taie | la final de frază | **pe beat**, socotit în cadre |
+| Explicație | o listă de clipuri | **curba de energie** cu momentele marcate și motivul fiecăruia |
+| Ce livrează | un clip | **un kit pe o săptămână**: reel + recap cu voce + texte pe rețele + calendar |
+| Stil | șabloane de subtitrări | 6 preseturi de montaj (ritm, tranziții, culoare, text) + reguli anti-„AI slop” |
+
+**Demo-ul de la pitch:** am filmat Hackstage cu telefoanele, iar Afterglow face aftermovie-ul hackathonului. Asta rezolvă și drepturile pe muzică: folosim doar filmările noastre.
+
+## Rezultat real, făcut la Hackstage
+
+Montaj făcut de pipeline-ul real din 10 clipuri filmate de noi în sală (fără intervenție manuală):
+
+| Hype reel | Recap cu voce |
 |---|---|
-| ![Prima pagină](screenshots/v0.17.1/00-landing.png) | ![Cum alegem momentele](screenshots/v0.17.1/00-landing-cum.png) |
-| ![Ce primești](screenshots/v0.17.1/00-landing-kit.png) | ![Eveniment](screenshots/v0.17.1/01-eveniment.png) |
-| **Procesare live** | **Rezultat** |
-| ![Procesare](screenshots/v0.17.1/02-procesare.png) | ![Rezultat](screenshots/v0.17.1/03-rezultat.png) |
-| **Kit de postare** | **Pe telefon** |
-| ![Kit](screenshots/v0.17.1/04-kit.png) | ![Mobil](screenshots/v0.17.1/05-mobil-rezultat.png) |
-| ![Diagnostic](screenshots/v0.17.1/06-diagnostic.png) | |
+| <img src="screenshots/readme/real-reel.jpg" width="300" alt="Hype reel Hackstage"> | <img src="screenshots/readme/real-recap.jpg" width="300" alt="Recap Hackstage"> |
+| [▶ reel.mp4](https://api-afterglow.erainnovations.ro/api/projects/5073a0bb7138/files/out/reel.mp4) | [▶ recap.mp4](https://api-afterglow.erainnovations.ro/api/projects/5073a0bb7138/files/out/recap.mp4) |
 
-## Structura
+Textul de deschidere („POV: ești la Hackstage 2026”) e scris de Gemini din datele evenimentului; eticheta AI apare tot timpul în colțul din dreapta sus. Vocea din acest recap e edge-tts (rezerva gratuită); varianta pentru demo folosește ElevenLabs.
+
+## Ecranele
+
+Interfața e bilingvă (RO / EN, comutator în bara de sus sau `?lang=en`), cu un design propriu: „lumina de după concert”, panouri de sticlă peste o aură caldă, curba de energie ca element principal pe aproape fiecare ecran.
+
+### 00 · Prima pagină
+Ce face produsul, în câteva secunde: telefonul din dreapta taie între momente pe ritmul muzicii.
+
+![Prima pagină](screenshots/readme/00-landing.jpg)
+
+**Cum alegem momentele:** secțiunea se fixează la scroll; curba de energie se desenează, iar momentele se aprind pe rând, cu scorul și motivul lor.
+
+![Cum alegem momentele](screenshots/readme/00-landing-cum.jpg)
+
+**Ce primești:** kitul complet (reel, recap, postări, calendar).
+
+![Ce primești](screenshots/readme/00-landing-kit.jpg)
+
+### 01 · Eveniment + upload
+Detaliile evenimentului (nume, artist, dată, oraș, link de bilete, limbă, ton, ideea clipului), stilul montajului (galerie de preseturi cu previzualizări video reale, descriere liberă, „Personalizează”) și upload-ul. Browserul comprimă clipurile înainte să le urce (un clip 4K de 254 MB ajunge la ~7,5 MB), ca să meargă și pe Wi-Fi-ul unei săli pline; serverul începe pregătirea fiecărui clip imediat ce a ajuns.
+
+![Eveniment](screenshots/readme/01-eveniment.jpg)
+
+### 02 · Procesare live
+Pașii reali de pe server, cu progres la fiecare secundă: pregătirea clipurilor, analiza sunetului, analiza cadrelor, montajul, vocea și textele. Curba de energie se desenează pe măsură ce e analizată, iar momentele găsite apar cu scorul lor. Dacă internetul cade, pagina reîncearcă singură, iar procesarea continuă pe server.
+
+![Procesare](screenshots/readme/02-procesare.jpg)
+
+### 03 · Rezultat
+Playerul (hype reel / recap / copertă, cu descărcare), curba de energie cu momentele păstrate și, pentru fiecare moment, **de ce l-am ales** (scor, etichete, clipul sursă, intervalul). De aici se poate reface montajul în alt stil fără să reanalizăm clipurile („Editează din nou”), cu o previzualizare rapidă de 6 s.
+
+![Rezultat](screenshots/readme/03-rezultat.jpg)
+
+### 04 · Kit de postare
+Textele pentru fiecare rețea, cu limitele lor de caractere și buton de copiere, plus calendarul pe 7 zile. Tot kitul se descarcă dintr-un click.
+
+![Kit](screenshots/readme/04-kit.jpg)
+
+### 05 · Pe telefon
+Tot fluxul merge pe mobil (organizatorul e de obicei încă la eveniment).
+
+<img src="screenshots/readme/05-mobil-rezultat.jpg" width="320" alt="Rezultat pe telefon">
+
+### 06 · Diagnostic
+Pagină publică de verificare: testează API-ul funcție cu funcție (creare proiect, upload, procesare, montaj, voce) și arată starea serverului: unelte, chei setate (fără valori), credite ElevenLabs rămase, ultimele procesări.
+
+![Diagnostic](screenshots/readme/06-diagnostic.jpg)
+
+### În engleză
+
+![Prima pagină în engleză](screenshots/readme/00-landing-en.jpg)
+
+## Cum funcționează (pipeline-ul)
+
+```mermaid
+flowchart LR
+    A[Clipuri de pe telefon] -->|comprimare în browser| B[Upload]
+    B --> C[FFmpeg<br/>720p · 30 fps · WAV · cadre la 2 s]
+    C --> D[librosa<br/>beat-uri · BPM · energie · drop-uri]
+    D --> E[Gemini vision<br/>doar pe cadrele cu energie mare]
+    E --> F[Hype score<br/>60% sunet + 40% imagine]
+    F --> G[Editor<br/>preset + Gemini pentru ordine și texte]
+    G --> H[Hype reel 9:16<br/>tăieturi pe beat]
+    H --> I[Recap<br/>script → voce → ducking → whisper → subtitrări]
+    I --> J[Kit<br/>texte pe rețele + calendar 7 zile]
+```
+
+Detalii care contează:
+
+- **Energia** = 60% loudness (RMS, normalizat pe proiect) + 40% onset strength, pe secundă. Clipul **ancoră** (cel cu cea mai mare energie medie) dă singura pistă audio a reel-ului, ca muzica să nu sară între telefoane.
+- **Gemini e apelat doar pe cadrele din secundele cu energie mare** (maxim 36 pe proiect, 6 pe cerere) și rezultatele se țin în cache. Fără Gemini, un scor local (luminozitate, contrast, claritate) ține pipeline-ul în viață.
+- **Stilul îl decide codul, conținutul Gemini.** Preseturile (Mainstage, Warehouse, Sunset, Velocity, Cinematic, POV) fixează ritmul în beat-uri, tranzițiile, mișcarea, culoarea și textul. Gemini vede 3 cadre din fiecare moment și alege doar ordinea poveștii, momentul de pe drop și textele.
+- **Reguli anti-„AI slop” în cod:** cel puțin 75% tăieturi seci, efecte doar pe drop și pe cel mult 1 din 5 cadre, fiecare moment o singură dată (și momentele aproape identice sunt detectate), expunere potrivită între tăieturi, zoom sub-pixel fără tremur, text sobru pe beat, fără clișee („energie pură”, „de neuitat” etc. sunt filtrate în cod, nu doar în prompt).
+- **Recap-ul** e același montaj cu voce (A/B cu și fără voice over). Muzica scade sub voce (sidechain), whisper dă timpii, iar textul subtitrărilor e cel din script (fără greșeli de transcriere).
+- **Kitul (F9):** structura săptămânii o decide codul (ziua 1 reel pe TikTok, ziua 2 recap pe Reels, ziua 3 drop-ul pe Shorts, carusel, publicul, întrebare în Stories, bilete), iar Gemini scrie textele. Codul taie la limitele fiecărei rețele, scoate clișeele și pune link-ul de bilete unde trebuie.
+- **Durata reel-ului / recap-ului** se poate alege (automat ~18 s, 15, 30, 45, 60 s), limitată de cel mai lung clip, pentru că muzica vine dintr-un singur clip.
+- **Totul rulează pe CPU**, pe un singur server, 720p / 30 fps, H.264. Un job odată, restul la coadă.
+
+## Funcții și stadiu
+
+| ID | Funcție | Stadiu |
+|---|---|---|
+| F1 | Proiect eveniment (nume, artist, dată, oraș, bilete, limbă, ton, ideea clipului) | ✅ |
+| F2 | Upload multiplu cu comprimare în browser, progres și reîncercare pe fiecare clip | ✅ |
+| F3 | Preprocesare FFmpeg (720p/30 fps, WAV, cadre), pornită imediat după upload | ✅ |
+| F4 | Analiză audio: beat-uri, BPM, energie, drop-uri, clip ancoră | ✅ |
+| F5 | Analiză vizuală cu Gemini pe cadrele cu energie mare | ✅ |
+| F6 | Hype score și selecția momentelor, aliniate pe beat | ✅ |
+| F7 | Hype reel 9:16 pe beat, 6 preseturi de stil, editor AI | ✅ |
+| F8 | Recap cu voce (ElevenLabs / edge-tts), ducking, subtitrări cuvânt cu cuvânt | ✅ |
+| F9 | Texte pentru TikTok / Reels / Shorts + calendar pe 7 zile + rescriere cu alt ton | ✅ backend · ecranul în lucru |
+| F10 | Ecranul de rezultat cu curba și „de ce am ales asta” pe datele reale | 🔧 în lucru |
+| F11 | Progres live cu estimare de timp din procesările anterioare | ✅ backend · ecranul în lucru |
+| F12 | Mod demo: proiectul Hackstage procesat, încărcat instant, merge și fără server | 🔧 în lucru |
+| — | Durată la alegere pentru reel/recap, eticheta AI opțională | ✅ backend · ecranul în lucru |
+| — | „Editează din nou” în alt stil fără reanaliză + previzualizare rapidă de 6 s | ✅ |
+| — | Pagina `/diagnostic/` cu teste automate pe fiecare funcție | ✅ |
+
+**Nu facem (intenționat):** conturi, plăți, editor manual de timeline, postare directă pe rețele, aplicație mobilă. Ce urmează după hackathon: multi-cameră (sincronizare după sunet), brand kit (logo-uri de sponsori), programare automată a postărilor.
+
+## Cum răspunde la criteriile de jurizare
+
+- **Impact (30%).** Un organizator mic nu își permite un editor după fiecare eveniment. Afterglow îi dă în câteva minute ce ar fi luat o zi: conținut pentru o săptămână, chiar în fereastra în care publicul încă vrea să vadă seara din nou și în care se vând biletele pentru ediția următoare.
+- **Funcționalitate (25%).** Fluxul merge cap-coadă pe servere reale: upload → analiză → reel → recap cu voce → texte. Rezultatul de mai sus e făcut de pipeline, nu de mână. `/diagnostic/` rulează teste live pe fiecare pas.
+- **Originalitate (20%).** Alegem momentele după energia muzicii și a publicului, nu după vorbire; tăiem pe beat; explicăm fiecare alegere pe curba de energie; livrăm un plan pe o săptămână, nu un clip.
+- **Aplicabilitate (15%).** Cost aproape zero pe proiect (Gemini doar pe cadrele importante, totul pe CPU), merge din browser, pe telefon, fără cont. Se potrivește festivalurilor, cluburilor, conferințelor, nunților: orice eveniment cu muzică.
+- **Prezentare (10%).** Interfață bilingvă, gândită pentru telefon, cu un mod demo care merge chiar dacă internetul sălii cade.
+
+## AI responsabil
+
+- **Etichetare:** pe video apare „Made with Afterglow AI” (implicit pornită), iar în interfață textele generate au eticheta „Generat cu AI”.
+- **Fără voci sau chipuri clonate:** folosim doar voci generice ElevenLabs (create cu Voice Design sau din biblioteca standard), plus edge-tts ca rezervă.
+- **Muzică doar cu permisiune:** demo-ul folosește filmările noastre de la Hackstage.
+- **Fără date personale reale** trimise la AI: testăm cu date fictive; Gemini primește doar cadre și datele publice ale evenimentului.
+- **Fără conținut inventat:** prompturile și codul interzic artiști, date, prețuri sau cifre care nu sunt în formular.
+- **Transparență:** fiecare moment ales are scorul și motivul afișate.
+
+## Arhitectură și stack
 
 ```
-frontend/   Next.js 16 (export static), Tailwind 4, Motion + GSAP. Sticlă lichidă, interfață RO / EN.
-backend/    FastAPI. Toate rutele încep cu /api/.
+frontend/   Next.js 16 (export static), Tailwind 4, Motion, GSAP. Găzduit pe DirectAdmin.
+backend/    Python 3.12, FastAPI, SQLite, FFmpeg, librosa, Gemini, ElevenLabs, faster-whisper. Pe Contabo (Ubuntu).
 ```
 
-Frontend-ul e un site static (HTML/CSS/JS) găzduit pe DirectAdmin. Backend-ul rulează separat pe serverul Contabo (`https://api-afterglow.erainnovations.ro/api/...`); frontend-ul îl găsește prin `NEXT_PUBLIC_API_URL`.
+- **Frontend static** (`output: "export"`): fără server Node; parametrii merg în query (`?id=`). Cheamă backend-ul prin `NEXT_PUBLIC_API_URL`.
+- **Backend** la `https://api-afterglow.erainnovations.ro`, în spatele nginx (HTTPS cu Let's Encrypt), uvicorn pe `127.0.0.1:8710`, pornit cu pm2. Toate rutele încep cu `/api/`.
+- **Date:** SQLite (`DATA_DIR/afterglow.db`) pentru proiecte și clipuri; fișierele în `DATA_DIR/projects/<id>/` (`raw/` originale, `work/` normalizate și cadre, `out/` video-urile finale); rezultatele pipeline-ului în `project.json`.
+- **Joburi lungi** în fundal (un worker), status în SQLite, frontend-ul face polling la 1 s.
+- **Prompturi** în `backend/prompts/*.md` (`vision.md`, `editor.md`, `voiceover.md`, `captions.md`), editabile fără restart; Gemini răspunde în JSON validat cu Pydantic.
 
-Evenimentul (F1) se salvează în baza de date de pe server. Clipurile, procesarea și rezultatele merg încă pe proiectul demo HACKSTAGE (procesarea e simulată) până la F2+.
+## Rulare locală și deploy
 
-## Frontend
+### Frontend
 
 ```bash
 cd frontend
@@ -42,27 +212,15 @@ npm run dev          # http://localhost:3000
 npm run build        # site-ul static în frontend/out/
 ```
 
-Link-uri utile pentru demo:
+Link-uri utile: `/eveniment/#demo` încarcă clipurile demo; `?lang=en` deschide varianta în engleză; `/diagnostic/` testează API-ul.
 
-- `/eveniment/#demo` încarcă direct clipurile demo.
-- `?lang=en` la orice pagină deschide varianta în engleză.
-- `/diagnostic/` (link în footer) testează API-ul funcție cu funcție și arată starea serverului.
+**Publicare pe DirectAdmin:** `bash frontend/scripts/zip.sh` face build-ul și scoate `zips/afterglow-frontend-v<versiune>.zip`; în File Manager → `public_html/` urci zip-ul și dai **Extract** acolo (conține și `.htaccess`).
 
-### Publicare pe DirectAdmin
+**Screenshot-uri:** `cd frontend && npm run build && bash scripts/screenshots.sh` (Chrome headless). Cele din README sunt în `screenshots/readme/`.
 
-1. `bash frontend/scripts/zip.sh` face build-ul și scoate `zips/afterglow-frontend-v<versiune>.zip` (opțional, cu `NEXT_PUBLIC_API_URL` setat în `frontend/.env.local`, vezi `.env.example`). Folderul `zips/` nu intră în repo.
-2. În DirectAdmin → File Manager → `public_html/`: urci zip-ul, apoi **Extract** direct acolo (zip-ul conține fișierele site-ului, inclusiv `.htaccess`, fără un folder în plus).
-3. Ștergi zip-ul din `public_html/` și verifici prima pagină, `/eveniment/` și `/rezultat/`.
+**Proiectul demo:** `python3 frontend/scripts/demo-snapshot.py [id] [--texts]` copiază un proiect procesat de pe server în `frontend/public/demo/project/`.
 
-### Screenshot-uri
-
-```bash
-cd frontend && npm run build && bash scripts/screenshots.sh
-```
-
-Le pune în `screenshots/v<versiune>/` (folderul nu intră în repo). Folosește Google Chrome în mod headless.
-
-## Backend
+### Backend
 
 ```bash
 cd backend
@@ -70,67 +228,50 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 DATA_DIR=./data .venv/bin/uvicorn main:app --reload --port 8710   # http://localhost:8710/api/docs
 ```
 
-Pentru frontend-ul local legat de API-ul local: `NEXT_PUBLIC_API_URL=http://localhost:8710` în `frontend/.env.local`.
+Pentru frontend-ul local legat de API-ul local: `NEXT_PUBLIC_API_URL=http://localhost:8710` în `frontend/.env.local`. Ai nevoie de FFmpeg (cu libx264 și libass) în `PATH`.
 
-| Rută | Ce face |
-|---|---|
-| `GET /api/health` | starea serverului: versiune, FFmpeg, `DATA_DIR` |
-| `POST /api/projects` | creează evenimentul (F1): `name` (obligatoriu), `artist`, `date`, `city`, `tickets`, `language` (`ro`/`en`/`both`), `tone` (`energic`/`elegant`/`amuzant`), `theme` (`atmosfera`/`nostalgie`/`anunt`: ideea clipului), `edit_style` (stilul editului, vezi mai jos) |
-| `GET /api/projects/{id}` | evenimentul salvat, cu clipurile lui |
-| `DELETE /api/projects/{id}` | șterge proiectul și fișierele lui |
-| `POST /api/projects/{id}/clips` | urcă un clip (F2, multipart `file`): MP4/MOV, max 60 s, 500 MB, 10 pe proiect. Pregătirea (F3) pornește imediat în fundal; clipul are `prepared: true` când e gata |
-| `GET /api/projects/{id}/clips/{clip}/thumb` | thumbnail-ul făcut de server |
-| `DELETE /api/projects/{id}/clips/{clip}` | șterge un clip |
-| `POST /api/projects/{id}/process` | pornește procesarea în fundal (F3 acum, pașii următori pe rând) |
-| `GET /api/projects/{id}/status` | statusul pentru polling: pas, progres, eroare, timp |
-| `GET /api/projects/{id}/analysis` | rezultatele (`project.json`): fișiere preprocesate, analiza audio (BPM, beat-uri, curba de energie, drop-uri, clipul ancoră), scorurile Gemini pe cadre, momentele alese (hype score, interval pe beat, motiv), timpi |
-| `GET /api/projects/{id}/files/{cale}` | fișiere generate din `work/` și `out/` (ex. `out/reel.mp4`, `out/recap.mp4`); `?download=1` pentru descărcare |
-| `POST /api/projects/{id}/preview` | „Previzualizare rapidă”: primele 6 s la 360p cu stilul din formular (refolosește ordinea și textele de la ultimul edit, deci 2–3 s), fără să schimbe proiectul; fișierul e `out/preview.mp4` |
-| `POST /api/projects/{id}/edit` | „Editează din nou”: primește un `edit_style` nou (alt preset, alte overrides) și reface doar editul, reel-ul și recap-ul (analiza clipurilor rămâne) |
-| `GET /api/editor` | preseturile (cu tot `StyleSpec`-ul lor), look-urile și fonturile |
-| `GET /api/diagnostics` | server, unelte, totaluri, limite, ce chei sunt setate (fără valori) |
-
-Baza de date e SQLite, un singur fișier: `DATA_DIR/afterglow.db` (pe server `/srv/afterglow/data/afterglow.db`), creat automat la pornire.
-
-**Upload pe internet slab.** Browserul comprimă fiecare clip înainte să-l urce (`frontend/lib/compress.ts`, biblioteca mediabunny pe WebCodecs, cu accelerare hardware unde există): MP4 H.264, 720 pe latura scurtă, ~2,5 Mbps, AAC 128 kbps, fps-ul original (max 30). Un clip 4K de 254 MB ajunge la ~7,5 MB, iar sunetul rămâne același pentru analiza de energie. Clipurile deja mici, browserele fără WebCodecs și orice eroare de conversie urcă originalul, fără să blocheze. Clipurile urcă pe rând, cu progres real și stare pe fiecare: „comprim”, „urc”, „gata”, „eroare · Reîncearcă” (reîncercarea urcă doar clipul picat). Comprimarea clipului următor merge în paralel cu upload-ul celui curent, iar serverul pregătește fiecare clip imediat ce a ajuns.
-
-Prompturile pentru Gemini sunt în `backend/prompts/` (se pot edita fără restart): `vision.md` (cadre, F5), `editor.md` (editorul AI), `voiceover.md` (scriptul recap-ului, F8), `captions.md` (texte, F9).
-
-**Editorul: stilul îl decide codul, prin preset; Gemini decide doar conținutul.** Cele 6 preseturi sunt în `backend/presets.py`: Mainstage (intro lent → drop, cald), Warehouse (4/4 sec, alb-negru, strobe pe drop), Sunset (relaxat, pastel, POV), Velocity (rapid, speed ramp, punch-in pe drop), Cinematic (cadre lungi, carton negru cu text), POV (ca filmat de un fan, caption sus). Fiecare preset e un `StyleSpec` (ritm în beat-uri, tranziții și cât de des, mișcare și viteză, efecte, look, grain, font, text, final). Gemini (`backend/editor.py`, `prompts/editor.md`) vede 3 cadre din fiecare moment și alege doar ordinea (cadru larg → oameni → vârful pe drop → final), ce cadre să evite, momentul de pe drop și textele; la „AI alege” alege și presetul, cu o propoziție de ce. Codul construiește planul pe beat cu reguli fixe anti-„AI slop”: cel puțin 75% tăieturi seci (fără tranziții xfade), whip ca mișcare de cameră cu motion blur, efecte doar pe drop și pe cel mult 1 din 5 cadre, primul cadru curat, fiecare moment o singură dată (momentele aproape identice se detectează și ele), expunerea potrivită între tăieturi, look-uri temperate (saturație max. 1,12), zoom sub-pixel cu `perspective` (fără jitter), text sobru care intră și iese pe beat, fără clișee (filtrate și în cod). `edit_style` = `{preset: "auto" | id, overrides: {...câmpuri StyleSpec}, brief}`; câmpurile vechi din v0.13 se traduc automat. Comparația preseturilor pe proiectul demo: `python backend/scripts/render_previews.py <id> <folder> --sheets`.
-
-**Galeria și „Personalizează”** (`frontend/components/EditStyle.tsx`): fiecare preset are o previzualizare reală de 6 s (360×640, sub 400 KB, randată cu pipeline-ul nostru pe proiectul demo) care pornește la hover sau la atingere. Le regenerezi cu `python backend/scripts/render_previews.py <id> <folder> --previews frontend/public/presets` (scrie `.mp4` + coperta `.jpg`). „Personalizează” deschide tot `StyleSpec`-ul presetului, pe grupe (ritm, tranziții, mișcare și viteză, efecte, culoare, text, final); ce schimbi devine `overrides`. Textele goale le scrie AI-ul; descrierea liberă alege doar conținutul. „Salvează ca Presetul meu” ține setările în browser (localStorage) și le pune primul în galerie; proiectul își păstrează oricum stilul. Valorile preseturilor din frontend sunt în `frontend/lib/presets.ts`, generat din `backend/presets.py`; `/diagnostic/` verifică dacă sunt la zi. Modelul se alege cu `GEMINI_MODEL` (implicit `gemini-3.5-flash-lite`).
-
-Recap-ul (F8) e același montaj ca hype reel-ul, cu voice over: Gemini scrie scriptul, vocea vine din edge-tts (`TTS_PROVIDER=edge`, implicit, gratuit) sau ElevenLabs (`TTS_PROVIDER=elevenlabs` + `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID_RO`, `ELEVENLABS_VOICE_ID_EN`, opțional `ELEVENLABS_MODEL`, implicit `eleven_multilingual_v2`; dacă ElevenLabs pică, se folosește edge-tts, eticheta video rămâne doar „Made with AI” și motivul apare în `/diagnostic/`). `/api/diagnostics` arată dacă vocile ElevenLabs există, modelul și creditele rămase, fără să consume credite. Vocile edge se pot schimba cu `EDGE_VOICE_RO` / `EDGE_VOICE_EN`. Subtitrările au timpii din faster-whisper (`WHISPER_MODEL`, implicit `small` pe ≥ 6 nuclee, altfel `base`). Replicile generate se țin în cache, deci o reprocesare nu mai consumă credite ElevenLabs.
-
-Variabile în `.env`: `FRONTEND_ORIGINS` (domeniile frontend-ului, separate prin virgulă, pentru CORS), `DATA_DIR`, plus cheile pentru Gemini și ElevenLabs.
+Variabile în `.env`: `FRONTEND_ORIGINS` (CORS), `DATA_DIR`, `GEMINI_API_KEY`, `GEMINI_MODEL` (implicit `gemini-3.5-flash-lite`), `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID_RO`, `ELEVENLABS_VOICE_ID_EN`, `ELEVENLABS_MODEL` (implicit `eleven_multilingual_v2`), `TTS_PROVIDER` (`edge` | `elevenlabs`), `WHISPER_MODEL`. Fără chei, aplicația merge în continuare: scor vizual local, montaj algoritmic, voce edge-tts, texte simple.
 
 ### Pe server (Contabo, Ubuntu)
 
-Public la `https://api-afterglow.erainnovations.ro` (înregistrare `A` spre server). nginx face reverse proxy (`backend/nginx.conf`, certificat Let's Encrypt prin certbot) spre uvicorn pe `127.0.0.1:8710` (portul 8000 e ocupat de alt site), pornit cu pm2 sub numele `afterglow-api`. Codul e în `/srv/afterglow/app`, mediul Python în `/srv/afterglow/venv`, cheile în `/srv/afterglow/.env`.
-
-Update după un push:
+Codul în `/srv/afterglow/app`, mediul Python în `/srv/afterglow/venv`, cheile în `/srv/afterglow/.env`. Update după un push:
 
 ```bash
 cd /srv/afterglow/app && git pull
 uv pip install --python /srv/afterglow/venv/bin/python -r backend/requirements.txt
-pm2 restart afterglow-api
+pm2 restart afterglow-api --update-env
 curl -s https://api-afterglow.erainnovations.ro/api/health
 ```
 
-Backup la baza de date: `sqlite3 /srv/afterglow/data/afterglow.db ".backup /srv/afterglow/data/afterglow-$(date +%F-%H%M).db"`.
+Dacă s-a schimbat `backend/nginx.conf`: copiezi doar ce s-a schimbat în `/etc/nginx/sites-available/api-afterglow.conf` (are blocurile SSL de la certbot), apoi `nginx -t && systemctl reload nginx`. Backup la bază: `sqlite3 /srv/afterglow/data/afterglow.db ".backup /srv/afterglow/data/afterglow-$(date +%F-%H%M).db"`.
 
-Dacă s-a schimbat `backend/nginx.conf`: copiezi doar ce s-a schimbat în `/etc/nginx/sites-available/api-afterglow.conf` (fișierul de pe server are și blocurile SSL adăugate de certbot, nu-l suprascrie), apoi `nginx -t && systemctl reload nginx`.
+## API
 
-## Versiuni
+| Rută | Ce face |
+|---|---|
+| `GET /api/health` | starea serverului: versiune, FFmpeg, `DATA_DIR` |
+| `POST /api/projects` | creează evenimentul (F1): `name`, `artist`, `date`, `city`, `tickets`, `language` (`ro`/`en`/`both`), `tone` (`energic`/`elegant`/`amuzant`), `theme` (`atmosfera`/`nostalgie`/`anunt`), `edit_style` |
+| `GET /api/projects/{id}` | evenimentul, cu clipurile lui |
+| `DELETE /api/projects/{id}` | șterge proiectul și fișierele lui |
+| `POST /api/projects/{id}/clips` | urcă un clip (multipart `file`): MP4/MOV, max 60 s, 500 MB, 10 pe proiect; pregătirea pornește imediat |
+| `GET /api/projects/{id}/clips/{clip}/thumb` | thumbnail-ul clipului |
+| `DELETE /api/projects/{id}/clips/{clip}` | șterge un clip |
+| `POST /api/projects/{id}/process` | pornește procesarea completă în fundal |
+| `GET /api/projects/{id}/status` | pentru polling: pas, progres, eroare, timp scurs, **`eta_s`** (secunde rămase, estimate din procesările trecute), pașii planificați |
+| `GET /api/projects/{id}/analysis` | rezultatele (`project.json`): preprocesare, audio (BPM, beat-uri, curbă, drop-uri, ancoră), scoruri Gemini, momente (hype score, interval, motiv), montaj, reel, recap, **kit** |
+| `GET /api/projects/{id}/files/{cale}` | fișiere generate din `work/` și `out/` (ex. `out/reel.mp4`); `?download=1` pentru descărcare |
+| `POST /api/projects/{id}/edit` | „Editează din nou”: alt `edit_style`, refăcute doar montajul, reel-ul și recap-ul |
+| `POST /api/projects/{id}/preview` | previzualizare rapidă: primele 6 s la 360p, fără să schimbe proiectul |
+| `POST /api/projects/{id}/texts` | (re)scrie textele și calendarul, opțional cu alt `tone`; video-urile rămân |
+| `GET /api/editor` | preseturile, look-urile și fonturile |
+| `GET /api/diagnostics` | server, unelte, totaluri, limite, chei setate (fără valori), starea ElevenLabs (voci, model, credite) |
 
-`MAJOR.MINOR.PATCH`: MINOR pentru un lot de funcții noi, PATCH pentru reparații, `1.0.0` = versiunea predată.
-
-**La fiecare versiune nouă se actualizează obligatoriu `CHANGELOG.md` și `README.md`** (versiunea curentă, screenshot-urile, instrucțiunile care s-au schimbat), iar `version` din `frontend/package.json` crește odată cu ele.
+`edit_style` = `{preset: "auto" | id, overrides: {...}, brief, length: 0 | 15 | 30 | 45 | 60, ai_label: true | false}`.
 
 ## Unelte AI și open-source
 
-Claude Code (scrierea codului), Gemini API (analiza cadrelor, editorul AI al montajului, scripturi, texte), Google Fonts (9 fonturi OFL, inclusiv Inter), ElevenLabs (voce, elevenlabs.io), edge-tts, faster-whisper, librosa, FFmpeg, mediabunny (comprimare video în browser, MPL-2.0), Next.js, Tailwind CSS, Motion, GSAP (ScrollTrigger, animații), FastAPI, nginx, certbot (Let's Encrypt). Fotografiile demo sunt de pe Unsplash. Conținutul generat cu AI e etichetat „Made with AI” pe video și „Generat cu AI” în interfață.
+Claude Code (scrierea codului), Gemini API (analiza cadrelor, editorul AI, scriptul vocii, textele de postare), ElevenLabs (voce, elevenlabs.io), edge-tts (voce de rezervă), faster-whisper (timpii subtitrărilor), librosa (analiză audio), FFmpeg (video), mediabunny (comprimare în browser, MPL-2.0), Next.js, Tailwind CSS, Motion, GSAP (animații), FastAPI, SQLite, nginx, certbot (Let's Encrypt), Google Fonts (fonturi OFL). Fotografiile de pe prima pagină sunt de pe Unsplash.
 
-## Echipa: Era Innovations
+## Echipa
 
-Stefan (dezvoltare), Riki (produs, testare, conținut), Vlad (pitch, business).
+**ERA INNOVATIONS**: Stefan (dezvoltare), Riki (produs, testare, conținut, prompturi), Vlad (pitch, business).

@@ -4,6 +4,10 @@
 !/README.md
 !/frontend/
 !/backend/
+# capturile din README (doar ele; versiunile rămân locale)
+!/screenshots/
+/screenshots/*
+!/screenshots/readme/
 
 # secrete
 .env
