@@ -24,6 +24,7 @@ export function Header() {
 
   const appLinks = [
     { href: "/eveniment/", label: t.nav.events, match: ["/eveniment", "/procesare"] },
+    { href: "/festival/", label: t.nav.festival, match: ["/festival", "/incarca"] },
     { href: "/rezultat/", label: t.nav.results, match: ["/rezultat"] },
     { href: "/kit/", label: t.nav.calendar, match: ["/kit"] },
   ];

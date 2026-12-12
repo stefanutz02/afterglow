@@ -31,6 +31,7 @@ shots=(
   "02-procesare|/procesare/?shot|1440|1000|9000"
   "03-rezultat|/rezultat/?shot|1440|1000|4000"
   "04-kit|/kit/?shot|1440|1000|3000"
+  "07-festival|/festival/|1440|1100|3000"
   "00-landing-en|/?shot&lang=en|1440|900|4000"
 )
 

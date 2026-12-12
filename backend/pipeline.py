@@ -31,6 +31,9 @@ SHORT_SIDE = 720
 FRAME_EVERY = 2  # secunde între cadrele pentru analiza vizuală
 WAV_RATE = 22050  # rata implicită din librosa
 VISION_BUDGET = 36  # cadre trimise la Gemini pe proiect (free tier: ~6 cereri)
+SYNC_MAX = 60  # clipuri comparate între ele pentru multi-cameră (perechile cresc cu n²)
+budget: dict[str, int] = {}  # proiect → câte cadre merg la Gemini (evenimentele cu public au mai multe)
+partition: dict[str, dict[str, list[str]]] = {}  # proiect → {categorie: [clipuri]}, pentru multi-cameră pe categorii
 
 _executor = ThreadPoolExecutor(max_workers=1)
 _early = ThreadPoolExecutor(max_workers=1)  # pregătirea clipurilor imediat după upload
@@ -212,7 +215,7 @@ def is_prepared(project_id: str, clip_id: str) -> bool:
 
 def preprocess(project_id: str, results: dict) -> None:
     with db.connect() as conn:
-        clips = [dict(r) for r in conn.execute("SELECT * FROM clips WHERE project_id = ? ORDER BY created_at, rowid", (project_id,))]
+        clips = [dict(r) for r in conn.execute("SELECT * FROM clips WHERE project_id = ? AND hidden = 0 ORDER BY created_at, rowid", (project_id,))]
     progress = Progress(project_id, "preprocess")
     total = sum(c["duration"] for c in clips) or 1
     done_seconds = 0.0
@@ -253,8 +256,23 @@ def analyze_audio(project_id: str, results: dict) -> None:
         clips[cid]["name"] = c["name"]
     onsets = {cid: c.pop("_onset") for cid, c in clips.items()}
     audio.normalize(clips)
-    # F17: clipurile filmate în același timp de pe telefoane diferite, puse pe un timeline comun
-    synced = sync.groups(onsets, {cid: c["duration"] for cid, c in clips.items()}) if len(clips) > 1 else {"pairs": [], "groups": []}
+    # F17: clipurile filmate în același timp de pe telefoane diferite, puse pe un timeline comun.
+    # La evenimentele cu public (sute de clipuri) se caută doar în interiorul fiecărei categorii (perechile cresc cu n²).
+    durations = {cid: c["duration"] for cid, c in clips.items()}
+    parts = partition.get(project_id) or {}
+    if parts:
+        synced = {"pairs": [], "groups": []}
+        for ids in parts.values():
+            ids = sorted((i for i in ids if i in onsets), key=lambda i: -durations[i])[:SYNC_MAX]
+            if len(ids) > 1:
+                g = sync.groups({i: onsets[i] for i in ids}, durations)
+                synced["pairs"] += g["pairs"]
+                synced["groups"] += g["groups"]
+        results["partition"] = parts
+    elif 1 < len(clips) <= SYNC_MAX:
+        synced = sync.groups(onsets, durations)
+    else:
+        synced = {"pairs": [], "groups": []}
 
     anchor = audio.pick_anchor(clips)
     timeline: list[float] = []
@@ -282,7 +300,10 @@ def analyze_frames(project_id: str, results: dict) -> None:
     progress = Progress(project_id, "vision")
     base = project_dir(project_id)
     started = time.time()
-    picked = vision.pick_frames(results["preprocess"]["clips"], results["audio"]["clips"], VISION_BUDGET)
+    limit = budget.get(project_id, VISION_BUDGET)
+    picked = vision.pick_frames(results["preprocess"]["clips"], results["audio"]["clips"], limit)
+    # la multe clipuri, pick_frames dă minim 2 cadre pe clip: doar cele mai energice `limit` merg la Gemini, restul scor local
+    to_gemini = {f["frame"] for f in sorted(picked, key=lambda f: -f["energy"])[:limit]}
     # cache: un cadru deja văzut de Gemini nu se mai trimite (limita free tier)
     cache = {f["frame"]: f for f in results.get("vision", {}).get("frames", []) if f["source"] == "gemini"}
     use_gemini = vision.has_key()
@@ -296,10 +317,11 @@ def analyze_frames(project_id: str, results: dict) -> None:
     cached, requests, errors = len(out), 0, []
     progress.set(cached / len(picked), f"{cached}/{len(picked)}", force=True)
 
+    todo = [f for f in todo if f["frame"] in to_gemini] + [f for f in todo if f["frame"] not in to_gemini]
     for i in range(0, len(todo), vision.BATCH):
         batch = todo[i : i + vision.BATCH]
         scores, source = None, "local"
-        if use_gemini:
+        if use_gemini and all(f["frame"] in to_gemini for f in batch):
             try:
                 scores, source = vision.gemini_batch([base / f["frame"] for f in batch]), "gemini"
                 requests += 1
@@ -683,6 +705,11 @@ def _run(project_id: str, only: set[str] | None = None) -> None:
 
 
 _plan: dict[str, list[str]] = {}  # pașii pe care îi va face jobul (pentru estimare)
+
+
+def submit(fn, *args) -> None:
+    """Alt job (randările evenimentelor) în aceeași coadă: serverul randează câte unul."""
+    _executor.submit(fn, *args)
 
 
 def planned(project_id: str) -> list[str]:

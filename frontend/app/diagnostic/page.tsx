@@ -14,8 +14,9 @@ import { EnergyCurve } from "@/components/EnergyCurve";
 import { PRESET_SPECS } from "@/lib/presets";
 import { exportZip } from "@/lib/exportKit";
 import { readZip } from "@/lib/zip";
+import { closeEvent, createEvent, createRenders, deleteEvent, eventStatus, getMe, importAttendees, listRenders, login, renderFile, uploadCrowdClip, type Render } from "@/lib/crowd";
 
-const TESTS = ["health", "f1create", "f1get", "f1invalid", "f1missing", "f3empty", "f2txt", "f2corrupt", "f2compress", "f2upload", "f2thumb", "f3early", "f3run", "f3files", "f4audio", "f5vision", "f6moments", "f7reel", "f7edit", "f8recap", "f9kit", "f9tone", "f11eta", "f12demo", "f7presets", "f7preview", "f7redo", "f7length", "f13cover", "f15subs", "f16zip", "f17sync", "f2delete", "cleanup"] as const;
+const TESTS = ["health", "f1create", "f1get", "f1invalid", "f1missing", "f3empty", "f2txt", "f2corrupt", "f2compress", "f2upload", "f2thumb", "f3early", "f3run", "f3files", "f4audio", "f5vision", "f6moments", "f7reel", "f7edit", "f8recap", "f9kit", "f9tone", "f11eta", "f12demo", "f7presets", "f7preview", "f7redo", "f7length", "f13cover", "f15subs", "f16zip", "f17sync", "f19event", "f19render", "f2delete", "cleanup"] as const;
 type TestId = (typeof TESTS)[number];
 type TestState = { status: "pending" | "running" | "ok" | "fail"; ms?: number; detail?: string };
 
@@ -62,7 +63,7 @@ export default function DiagnosticPage() {
   async function runAll() {
     setRunning(true);
     setTests(Object.fromEntries(TESTS.map((id) => [id, { status: "pending" }])) as Record<TestId, TestState>);
-    const ctx: { id?: string; clip?: ServerClip; running?: Status[] } = {};
+    const ctx: { id?: string; clip?: ServerClip; running?: Status[]; ev?: { id: string; key: string; cats: string[] } } = {};
     const need = <T,>(v: T | undefined): T => {
       if (v === undefined) throw new Error("depinde de un test anterior care a eșuat");
       return v;
@@ -380,6 +381,58 @@ export default function DiagnosticPage() {
           return `grup de ${Object.keys(g.offsets).length} · decalaj ${off.toFixed(3)} s · corelație ${r.pairs[0]?.corr} · ${r.seconds} s`;
         } finally {
           await deleteClip(need(ctx.id), copy.id);
+        }
+      },
+      // F19: eveniment cu public, bilet fictiv (fără date reale), import prin API, un cod greșit e refuzat
+      f19event: async () => {
+        const e = await createEvent({
+          name: "Test diagnostic festival", date: "", city: "", description: "", language: "ro", max_clips: 3,
+          categories: [{ name: "Scena", kind: "artist", vibe: "house" }, { name: "Zona", kind: "zona", vibe: "chill" }],
+        });
+        ctx.ev = { id: e.id, key: e.admin_key, cats: e.categories.map((c) => c.id) };
+        const imp = await importAttendees(e.id, e.admin_key, [{ ticket: "DIAG-0001-TEST", email: "diag@example.com" }, { ticket: "x", email: "fara-arond" }]);
+        if (imp.added !== 1 || imp.skipped !== 1) throw new Error(`import: ${JSON.stringify(imp)}`);
+        await expectStatus(login(e.id, "DIAG-0001-TEST", "altcineva@example.com"), 403);
+        const me = await login(e.id, "diag 0001 test", " DIAG@example.com ");
+        const blob = await (await fetch("/diag-test.mp4")).blob();
+        for (const cat of ctx.ev.cats) await uploadCrowdClip(e.id, me.token, cat, new File([blob], "diag-test.mp4", { type: "video/mp4" }), () => {});
+        await expectStatus(uploadCrowdClip(e.id, me.token, "nu-exista", new File([blob], "diag-test.mp4", { type: "video/mp4" }), () => {}), 422);
+        const mine = await getMe(e.id, me.token);
+        if (mine.clips.length !== 2) throw new Error(`${mine.clips.length} clipuri la participant, trebuia 2`);
+        return `${e.id} · bilet ${me.label} · 2 clipuri în 2 categorii`;
+      },
+      f19render: async () => {
+        const { id, key, cats } = need(ctx.ev);
+        try {
+          await closeEvent(id, key);
+          for (let i = 0; ; i++) {
+            const s = (await eventStatus(id, key)).job;
+            if (s.status === "done") break;
+            if (s.status === "error") throw new Error(`analiza: ${s.error}`);
+            if (i > 300) throw new Error("analiza durează peste 5 min");
+            await new Promise((r) => setTimeout(r, 1000));
+          }
+          await createRenders(id, key, { kind: "reel", category: cats[0], variants: 1, preset: "auto", length: 0, music: "vibe:house" });
+          await createRenders(id, key, { kind: "aftermovie", category: "", variants: 1, preset: "auto", length: 60, music: "auto" });
+          let list: Render[] = [];
+          for (let i = 0; ; i++) {
+            list = await listRenders(id, key);
+            if (list.length === 2 && list.every((r) => r.status === "done" || r.status === "error")) break;
+            if (i > 300) throw new Error("randările durează peste 10 min");
+            await new Promise((r) => setTimeout(r, 2000));
+          }
+          const bad = list.find((r) => r.status === "error");
+          if (bad) throw new Error(`${bad.kind}: ${bad.error}`);
+          const reelR = list.find((r) => r.kind === "reel")!;
+          const movie = list.find((r) => r.kind === "aftermovie")!;
+          if (reelR.width !== 720 || reelR.height !== 1280) throw new Error(`reel ${reelR.width}×${reelR.height}`);
+          if (movie.width !== 1280 || movie.height !== 720) throw new Error(`aftermovie ${movie.width}×${movie.height}`);
+          if (!reelR.track?.license) throw new Error("reel-ul nu are piesă din bibliotecă");
+          const head = await fetch(renderFile(id, movie.file!), { method: "HEAD" });
+          if (!head.ok) throw new Error(`fișier ${head.status}`);
+          return `reel ${reelR.duration} s pe „${reelR.track.title}” · aftermovie ${movie.duration} s, ${movie.chapters?.length} capitole`;
+        } finally {
+          await deleteEvent(id, key).catch(() => {});
         }
       },
       f2delete: async () => {

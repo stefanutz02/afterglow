@@ -98,10 +98,11 @@ def angles(c: dict, cands: list[dict], where: dict[str, tuple[int, float]], prep
     return out
 
 
-def pick(vision_frames: list[dict], audio: dict, prepared: dict) -> dict:
+def pick(vision_frames: list[dict], audio: dict, prepared: dict, target: int | None = None) -> dict:
+    """`target`: câte momente (implicit 4 pe clip, între 6 și 16); aftermovie-ul lung cere mai multe."""
     cands = candidates(vision_frames, audio["clips"])
     clips = list(prepared)
-    target = max(MIN_MOMENTS, min(MAX_MOMENTS, 4 * len(clips)))
+    target = target or max(MIN_MOMENTS, min(MAX_MOMENTS, 4 * len(clips)))
     where = sync.lookup(audio.get("sync"))
     chosen = select(cands, clips, target, where)
 

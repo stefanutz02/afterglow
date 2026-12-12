@@ -6,6 +6,7 @@ spre o țintă comună înainte de look; textul intră și iese pe beat, fără 
 O singură pistă audio: a clipului ancoră.
 """
 
+from contextlib import contextmanager
 from pathlib import Path
 
 W, H, FPS = 720, 1280, 30
@@ -99,7 +100,8 @@ WIDTH = {"anton": 0.47, "bebas": 0.42, "playfair": 0.58, "caveat": 0.5, "space":
          "bricolage": 0.66, "inter": 0.6}
 
 
-def _fit(lines: list[str], base: int, font_key: str, room: int = W - 110) -> int:
+def _fit(lines: list[str], base: int, font_key: str, room: int | None = None) -> int:
+    room = room or W - 110
     longest = max((len(x) for x in lines), default=1) or 1
     return max(30, min(base, int(room / (longest * WIDTH.get(font_key, 0.65)))))
 
@@ -231,13 +233,28 @@ WHIP_FRAMES = 5
 
 
 def _fill(clip: dict) -> str:
-    """Bucata umple 720×1280: verticalele direct, orizontalele întregi peste o copie blurată."""
-    if clip["height"] >= clip["width"]:
+    """Bucata umple cadrul (720×1280 sau, la aftermovie, 1280×720): aceeași orientare direct, cealaltă întreagă peste
+    o copie blurată (un clip vertical într-un aftermovie 16:9 nu se taie la jumătate)."""
+    if (clip["height"] >= clip["width"]) == (H >= W):
         return f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}"
+    fit = f"scale={W}:-2" if H >= W else f"scale=-2:{H}"
     return (
         f"split[f][b];[b]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},gblur=sigma=28,eq=brightness=-0.1[bg];"
-        f"[f]scale={W}:-2[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2"
+        f"[f]{fit}[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2"
     )
+
+
+@contextmanager
+def frame(w: int, h: int):
+    """Montajul în alt format (aftermovie 16:9). Joburile rulează câte unul (un singur worker), deci schimbarea e sigură."""
+    global W, H, POS
+    old = W, H, POS
+    W, H = w, h
+    POS = {"top": (W // 2, 0.23, 5), "center": (W // 2, 0.46, 5), "lower": (W // 2, 0.66, 5), "lower_left": (64, 0.73, 4)}
+    try:
+        yield
+    finally:
+        W, H, POS = old
 
 
 def _persp(z: str, dx: str = "0", dy: str = "0") -> str:
@@ -327,7 +344,8 @@ def ffmpeg_args(p: dict, prepared: dict, base: Path, ass: Path, out: Path, audio
         speed = c.get("speed", 1.0)
         need = frames / FPS * speed
         src = max(0.0, min(c["src"], clip["duration"] - need))
-        args += ["-ss", f"{src:.3f}", "-t", f"{need + 0.5:.3f}", "-i", str(base / clip["video"])]
+        loop = ["-stream_loop", "-1"] if need > clip["duration"] - 0.1 else []  # clip prea scurt pentru bucată: se reia, nu se scurtează montajul
+        args += [*loop, "-ss", f"{src:.3f}", "-t", f"{need + 0.5:.3f}", "-i", str(base / clip["video"])]
         fill = _fill(clip).replace("[f]", f"[f{i}]").replace("[b]", f"[b{i}]").replace("[bg]", f"[bg{i}]").replace("[fg]", f"[fg{i}]")
         # slow-motion: cadre amestecate (framerate), nu doar dublate; accelerat: setpts mai scurt
         tempo = "" if speed == 1.0 else f"setpts={1 / speed:.4f}*PTS,framerate=fps={FPS}," if speed < 1 else f"setpts={1 / speed:.4f}*PTS,fps={FPS},"

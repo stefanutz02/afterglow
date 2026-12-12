@@ -49,6 +49,7 @@ CLIP_EXTENSIONS = {".mp4", ".mov"}
 async def lifespan(_: FastAPI):
     db.init()
     pipeline.recover()
+    events.recover()
     yield
 
 
@@ -182,9 +183,10 @@ def ensure_idle(conn, project_id: str) -> None:
         raise HTTPException(409, "Proiectul se procesează acum. Așteaptă să termine.")
 
 
-def load_project(conn, project_id: str) -> Project:
+def load_project(conn, project_id: str, event_ok: bool = False) -> Project:
     row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
-    if row is None:
+    # proiectul intern al unui eveniment se folosește doar prin /api/events (cu cheia organizatorului)
+    if row is None or (not event_ok and conn.execute("SELECT 1 FROM events WHERE project_id = ?", (project_id,)).fetchone()):
         raise HTTPException(404, "Proiectul nu există.")
     clips = conn.execute("SELECT * FROM clips WHERE project_id = ? ORDER BY created_at, rowid", (project_id,)).fetchall()
     data = dict(row)
@@ -224,13 +226,18 @@ def delete_project(project_id: str):
 
 @app.post("/api/projects/{project_id}/clips", status_code=201)
 def upload_clip(project_id: str, file: UploadFile) -> Clip:
+    return store_clip(project_id, file)
+
+
+def store_clip(project_id: str, file: UploadFile, limit: int = MAX_CLIPS, extra: dict | None = None) -> Clip:
+    """Salvează, validează (ffprobe) și pornește pregătirea unui clip. `extra`: coloane în plus (participantul, categoria)."""
     started = time.time()
     with db.connect() as conn:
-        load_project(conn, project_id)
+        load_project(conn, project_id, event_ok=extra is not None)
         ensure_idle(conn, project_id)
         count = conn.execute("SELECT COUNT(*) FROM clips WHERE project_id = ?", (project_id,)).fetchone()[0]
-    if count >= MAX_CLIPS:
-        raise HTTPException(409, f"Proiectul are deja {MAX_CLIPS} clipuri.")
+    if count >= limit:
+        raise HTTPException(409, f"Proiectul are deja {limit} clipuri.")
 
     name = Path(file.filename or "clip").name
     ext = Path(name).suffix.lower()
@@ -262,11 +269,12 @@ def upload_clip(project_id: str, file: UploadFile) -> Clip:
 
     media.thumbnail(raw, project_dir(project_id) / "thumbs" / f"{clip_id}.jpg", at=min(1.0, info["duration"] / 3))
 
-    row = {"id": clip_id, "project_id": project_id, "name": name, "file": raw.name, "size": size, "created_at": now(), **info}
+    row = {"id": clip_id, "project_id": project_id, "name": name, "file": raw.name, "size": size, "created_at": now(), **info,
+           "attendee_id": "", "category_id": "", **(extra or {})}
     with db.connect() as conn:
         conn.execute(
-            "INSERT INTO clips (id, project_id, name, file, size, duration, width, height, fps, codec, has_audio, created_at) "
-            "VALUES (:id, :project_id, :name, :file, :size, :duration, :width, :height, :fps, :codec, :has_audio, :created_at)",
+            "INSERT INTO clips (id, project_id, name, file, size, duration, width, height, fps, codec, has_audio, created_at, attendee_id, category_id) "
+            "VALUES (:id, :project_id, :name, :file, :size, :duration, :width, :height, :fps, :codec, :has_audio, :created_at, :attendee_id, :category_id)",
             row,
         )
         conn.execute("UPDATE projects SET status = 'uploaded', updated_at = ? WHERE id = ?", (now(), project_id))
@@ -571,3 +579,18 @@ def diagnostics():
         "elevenlabs": recap.elevenlabs_status(),
         "recent_projects": [dict(r) for r in recent],
     }
+
+
+# ---------- Evenimente cu public (participanții urcă, organizatorul generează) ----------
+
+import events  # noqa: E402 — folosește funcțiile de mai sus
+
+app.include_router(events.router)
+
+
+@app.get("/api/music")
+def music_library() -> dict:
+    """Biblioteca de muzică fără copyright pentru evenimente, cu stilurile ei."""
+    import music
+
+    return {"vibes": music.VIBES, "tracks": music.catalog()}

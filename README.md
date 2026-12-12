@@ -6,7 +6,7 @@ Afterglow transformă clipurile filmate cu telefonul la un concert sau festival 
 
 **Aplicația live:** https://afterglow.erainnovations.ro  ·  **API:** https://api-afterglow.erainnovations.ro/api/health  ·  **Diagnostic live:** https://afterglow.erainnovations.ro/diagnostic/
 
-Făcut de [Era Innovations](https://erainnovations.ro) la **Hackstage.ai 2026** (12–13 decembrie, HALO Events, București).  ·  Versiunea curentă: **0.19.0**
+Făcut de [Era Innovations](https://erainnovations.ro) la **Hackstage.ai 2026** (12–13 decembrie, HALO Events, București).  ·  Versiunea curentă: **0.20.0**
 
 ![Prima pagină](screenshots/readme/00-landing.jpg)
 
@@ -18,7 +18,7 @@ Făcut de [Era Innovations](https://erainnovations.ro) la **Hackstage.ai 2026** 
 2. [Soluția](#soluția)
 3. [Ce face diferit](#ce-face-diferit)
 4. [Rezultat real, făcut la Hackstage](#rezultat-real-făcut-la-hackstage)
-5. [Ecranele](#ecranele)
+5. [Ecranele](#ecranele) (inclusiv [Festival: aftermovie-ul filmat de public](#07--festival-aftermovie-ul-filmat-de-public-f19))
 6. [Cum funcționează (pipeline-ul)](#cum-funcționează-pipeline-ul)
 7. [Funcții și stadiu](#funcții-și-stadiu)
 8. [Cum răspunde la criteriile de jurizare](#cum-răspunde-la-criteriile-de-jurizare)
@@ -116,6 +116,17 @@ Tot fluxul merge pe mobil (organizatorul e de obicei încă la eveniment).
 
 <img src="screenshots/readme/05-mobil-rezultat.jpg" width="320" alt="Rezultat pe telefon">
 
+### 07 · Festival: aftermovie-ul filmat de public (F19)
+Organizatorul creează evenimentul și categoriile (artiști, scene, zone), încarcă biletele (CSV sau API) și trimite linkul participanților. Fiecare participant intră cu **codul de bare de pe bilet + emailul** și urcă cel mult 10 clipuri, fiecare într-o categorie. Când închide încărcările, Afterglow analizează tot ce s-a strâns, iar organizatorul generează câte vrea: reel-uri 9:16 pe fiecare artist / zonă (mai multe variante deodată: alt stil, altă piesă, alte momente) și aftermovie-ul 16:9 pe capitole. Toate rămân în **biblioteca evenimentului**.
+
+![Crearea evenimentului](screenshots/readme/07-festival.jpg)
+
+![Panoul organizatorului: linkuri, bilete, generare, biblioteca](screenshots/readme/08-festival-panou.jpg)
+
+| Participantul, pe telefon | Un cadru din aftermovie-ul 16:9 |
+|---|---|
+| <img src="screenshots/readme/09-incarca-mobil.jpg" width="300" alt="Pagina participantului"> | <img src="screenshots/readme/real-aftermovie.jpg" width="520" alt="Aftermovie 16:9"> |
+
 ### 06 · Diagnostic
 Pagină publică de verificare: testează API-ul funcție cu funcție (creare proiect, upload, procesare, montaj, voce) și arată starea serverului: unelte, chei setate (fără valori), credite ElevenLabs rămase, ultimele procesări.
 
@@ -152,6 +163,9 @@ Detalii care contează:
 - **Coperta (F13):** cadrul îl alege codul (scor vizual, artificii / lumini / mulțime, expunere bună), titlul e în fontul și look-ul editului, cu gradient jos pentru lizibilitate; mărimea titlului se măsoară cu fontul real.
 - **Subtitrări (F15):** Pop, Bold galben, Minimal alb, Karaoke (ASS, randate de libass). Schimbarea doar a stilului reface doar recap-ul.
 - **Durata reel-ului / recap-ului** se poate alege (automat ~18 s, 15, 30, 45, 60 s), limitată de cel mai lung clip, pentru că muzica vine dintr-un singur clip.
+- **Evenimente cu public (F19):** fiecare eveniment are un proiect intern, deci trece prin același pipeline (preprocesare, sunet, Gemini, momente), cu bugetul de cadre Gemini mărit (plafonat la 150) și multi-camera căutată doar în interiorul fiecărei categorii (perechile cresc cu n²). Un reel pe categorie folosește doar clipurile ei; variantele schimbă presetul, piesa și momentele (scorurile vizuale ușor amestecate). Aftermovie-ul 16:9: un capitol pe categorie, lungimea după câte clipuri are, numele categoriei pe primul cadru, crossfade între capitole și, la final, câți oameni au filmat. Clipurile verticale apar întregi peste o copie blurată.
+- **Muzica (F19):** 32 de piese fără copyright din Mixkit (Stock Music Free License: liberă pe rețele și în proiecte comerciale, fără atribuire), alese de noi din ~150 după cât de clar e beat-ul, în 5 stiluri: hip-hop / trap, house / EDM, techno, funk / party, chill. Fiecare categorie primește un stil (ales de organizator sau dedus din tempoul și energia clipurilor ei); montajul se taie pe beat-urile piesei. La aftermovie, piesa capitolului următor are tempo apropiat (sau dublu / jumătate) și tonalitate vecină pe roata Camelot, ca trecerile să sune bine. Organizatorul poate urca și piese proprii (cu drepturi) sau poate păstra sunetul filmat.
+- **Biletele:** codul de bare și emailul se păstrează doar ca HMAC-SHA256 cu o cheie a serverului (nu în clar); importul acceptă CSV-ul casei de bilete (separatorul și coloanele se ghicesc) sau JSON prin API. Cel mult 8 încercări greșite în 10 minute pe IP. Organizatorul nu are cont: cheia lui secretă e în link (după `#`, deci nu ajunge în logurile serverului) și în browser.
 - **Totul rulează pe CPU**, pe un singur server, 720p / 30 fps, H.264. Un job odată, restul la coadă.
 
 ## Funcții și stadiu
@@ -175,6 +189,7 @@ Detalii care contează:
 | F15 | Stiluri de subtitrare: Pop, Bold galben, Minimal alb, Karaoke | ✅ |
 | F16 | Export ZIP: video, coperți, texte, calendar `.ics`, carusel, momente | ✅ |
 | F17 | Multi-cameră: clipurile filmate în același timp, sincronizate după sunet, cel mai bun unghi | ✅ |
+| F19 | Evenimente cu public: bilete (CSV / API), participanții urcă pe categorii, reel-uri cu variante + aftermovie 16:9, bibliotecă, muzică fără copyright | ✅ |
 | — | Durată la alegere pentru reel/recap, eticheta AI opțională | ✅ |
 | — | „Editează din nou” în alt stil fără reanaliză + previzualizare rapidă de 6 s | ✅ |
 | — | Pagina `/diagnostic/` cu teste automate pe fiecare funcție | ✅ |
@@ -193,7 +208,8 @@ Detalii care contează:
 
 - **Etichetare:** pe video apare „Made with Afterglow AI” (implicit pornită), iar în interfață textele generate au eticheta „Generat cu AI”.
 - **Fără voci sau chipuri clonate:** folosim doar voci generice ElevenLabs (create cu Voice Design sau din biblioteca standard), plus edge-tts ca rezervă.
-- **Muzică doar cu permisiune:** demo-ul folosește filmările noastre de la Hackstage.
+- **Muzică doar cu permisiune:** demo-ul folosește filmările noastre de la Hackstage; la evenimentele cu public, muzica implicită e din biblioteca Mixkit (licență liberă), iar sunetul filmat (care poate conține muzică protejată) e doar la alegere, cu avertisment.
+- **Datele participanților:** codurile de bilet și emailurile nu se păstrează în clar (HMAC) și nu ajung la niciun AI.
 - **Fără date personale reale** trimise la AI: testăm cu date fictive; Gemini primește doar cadre și datele publice ale evenimentului.
 - **Fără conținut inventat:** prompturile și codul interzic artiști, date, prețuri sau cifre care nu sunt în formular.
 - **Transparență:** fiecare moment ales are scorul și motivul afișate.
@@ -276,13 +292,24 @@ Dacă s-a schimbat `backend/nginx.conf`: copiezi doar ce s-a schimbat în `/etc/
 | `POST /api/projects/{id}/cover` | reface coperta (9:16 + 4:5): `moment` (id-ul momentului, gol = cel mai bun cadru), `title` (gol = numele evenimentului) |
 | `POST /api/projects/{id}/sync` | multi-cameră: ce clipuri au fost filmate în același timp și cu ce decalaj (doar citește clipurile pregătite) |
 | `GET /api/editor` | preseturile, look-urile și fonturile |
+| `POST /api/events` | F19: creează evenimentul cu public (`name`, `date`, `city`, `description`, `language`, `max_clips`, `categories: [{name, kind: artist/zona/altele, vibe}]`); răspunsul conține `admin_key` (o singură dată) |
+| `GET /api/events/{id}` | public: numele, categoriile, dacă se mai poate urca |
+| `GET /api/events/{id}/admin` · `PATCH` · `DELETE` | organizatorul (`Authorization: Bearer <admin_key>`): tot evenimentul, clipurile, analiza |
+| `POST /api/events/{id}/attendees` · `/attendees/csv` | importul biletelor: JSON `{attendees: [{ticket, email}], replace}` sau CSV multipart |
+| `POST /api/events/{id}/login` | participantul: `{ticket, email}` → sesiune |
+| `GET /api/events/{id}/me` · `POST /api/events/{id}/clips?category=` | clipurile participantului; upload într-o categorie (max. `max_clips`) |
+| `PATCH /api/events/{id}/clips/{clip}` | organizatorul: `{category, hidden}` |
+| `POST /api/events/{id}/close` · `/reopen` · `/analyze` | închide încărcările și analizează; redeschide; analizează din nou |
+| `POST /api/events/{id}/renders` · `GET` · `DELETE /renders/{r}` | generează `{kind: reel/aftermovie, category, variants, preset, length, music: auto/original/vibe:stil/id}`; biblioteca |
+| `GET /api/events/{id}/files/{r}.mp4` | video-urile și posterele din bibliotecă |
+| `POST /api/events/{id}/music` · `GET /api/music` | piesa organizatorului; biblioteca de muzică |
 | `GET /api/diagnostics` | server, unelte, totaluri, limite, chei setate (fără valori), starea ElevenLabs (voci, model, credite) |
 
 `edit_style` = `{preset: "auto" | id, overrides: {...}, brief, length: 0 | 15 | 30 | 45 | 60, ai_label: true | false, subtitles: "pop" | "bold" | "minimal" | "karaoke"}`. Dacă la `/edit` se schimbă doar `subtitles`, se reface doar recap-ul.
 
 ## Unelte AI și open-source
 
-Claude Code (scrierea codului), Gemini API (analiza cadrelor, editorul AI, scriptul vocii, textele de postare), ElevenLabs (voce, elevenlabs.io), edge-tts (voce de rezervă), faster-whisper (timpii subtitrărilor), librosa (analiză audio), SciPy (corelația pentru multi-cameră), Pillow (măsurarea titlului copertei), FFmpeg (video), mediabunny (comprimare în browser, MPL-2.0), Next.js, Tailwind CSS, Motion, GSAP (animații), FastAPI, SQLite, nginx, certbot (Let's Encrypt), Google Fonts (fonturi OFL). Fotografiile de pe prima pagină sunt de pe Unsplash.
+Claude Code (scrierea codului), Gemini API (analiza cadrelor, editorul AI, scriptul vocii, textele de postare), ElevenLabs (voce, elevenlabs.io), Mixkit (muzica fără copyright pentru evenimentele cu public, Stock Music Free License), edge-tts (voce de rezervă), faster-whisper (timpii subtitrărilor), librosa (analiză audio), SciPy (corelația pentru multi-cameră), Pillow (măsurarea titlului copertei), FFmpeg (video), mediabunny (comprimare în browser, MPL-2.0), Next.js, Tailwind CSS, Motion, GSAP (animații), FastAPI, SQLite, nginx, certbot (Let's Encrypt), Google Fonts (fonturi OFL). Fotografiile de pe prima pagină sunt de pe Unsplash.
 
 ## Echipa
 
