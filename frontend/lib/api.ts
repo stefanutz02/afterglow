@@ -70,6 +70,53 @@ export const deleteProject = (id: string) => request<void>(`/projects/${encodeUR
 export const deleteClip = (projectId: string, clipId: string) => request<void>(`/projects/${projectId}/clips/${clipId}`, { method: "DELETE" });
 
 export const fileUrl = (path: string) => `${API_URL}${path}`;
+export const projectFile = (projectId: string, rel: string) => `${API_URL}/api/projects/${projectId}/files/${rel}`;
+
+export type Status = {
+  status: "created" | "uploaded" | "queued" | "processing" | "done" | "error";
+  step: string;
+  steps: string[]; // pașii pe care serverul îi face deja, în ordine
+  progress: number; // 0–1 în pasul curent
+  message: string; // ex. „2/6” clipuri gata
+  error: string;
+  elapsed_s: number;
+  queue: number;
+};
+
+export type PreparedClip = {
+  name: string;
+  video: string;
+  audio: string;
+  audio_bytes: number;
+  frames: string[];
+  frame_every: number;
+  width: number;
+  height: number;
+  fps: number;
+  duration: number;
+  seconds: number;
+};
+
+export type Analysis = {
+  preprocess?: { clips: Record<string, PreparedClip>; seconds: number; footage_seconds: number };
+  timings?: Record<string, number>;
+};
+
+export const startProcessing = (id: string) => request<Status>(`/projects/${id}/process`, { method: "POST" });
+export const getStatus = (id: string) => request<Status>(`/projects/${id}/status`);
+export const getAnalysis = (id: string) => request<Analysis>(`/projects/${id}/analysis`);
+
+/** Pornește procesarea și așteaptă să termine; `onTick` primește statusul la fiecare secundă. */
+export async function processAndWait(id: string, onTick: (s: Status) => void = () => {}, timeoutS = 600): Promise<Status> {
+  let s = await startProcessing(id);
+  for (let i = 0; i < timeoutS && (s.status === "queued" || s.status === "processing"); i++) {
+    onTick(s);
+    await new Promise((r) => setTimeout(r, 1000));
+    s = await getStatus(id);
+  }
+  onTick(s);
+  return s;
+}
 
 /** Urcă un clip; `onProgress` primește 0–1 pe măsură ce pleacă octeții. */
 export function uploadClip(projectId: string, file: File, onProgress: (p: number) => void): Promise<ServerClip> {
@@ -94,5 +141,6 @@ export type Diagnostics = {
   totals: { projects: number; clips: number; clips_gb: number; clips_minutes: number };
   limits: { max_clips: number; max_clip_seconds: number; max_clip_mb: number; extensions: string[] };
   config: Record<string, string | boolean>;
+  jobs: { running: string | null; queued: number };
   recent_projects: { id: string; name: string; status: string; created_at: string; clips: number; seconds: number; bytes: number }[];
 };

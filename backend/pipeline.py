@@ -1,0 +1,209 @@
+"""Procesarea unui proiect, în fundal. Un singur job rulează odată (CPU-ul e al tuturor), restul stau la coadă.
+
+Progresul se scrie în tabelul `projects` (status, step, progress, message), rezultatele în `project.json`.
+Pașii noi (F4 audio, F5 vision...) se adaugă în STEPS, în ordine.
+"""
+
+import json
+import os
+import subprocess
+import time
+import traceback
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from pathlib import Path
+
+import db
+import media
+
+FPS = 30
+SHORT_SIDE = 720
+FRAME_EVERY = 2  # secunde între cadrele pentru analiza vizuală
+WAV_RATE = 22050  # rata implicită din librosa
+
+_executor = ThreadPoolExecutor(max_workers=1)
+_queue: list[str] = []
+_running: str | None = None
+
+
+class StepError(Exception):
+    """Eroare cu mesaj prietenos (în română) pentru UI."""
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+
+
+def project_dir(project_id: str) -> Path:
+    return Path(os.getenv("DATA_DIR", "data")) / "projects" / project_id
+
+
+# ---------- project.json ----------
+
+
+def read_results(project_id: str) -> dict:
+    path = project_dir(project_id) / "project.json"
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+def write_results(project_id: str, data: dict) -> None:
+    path = project_dir(project_id) / "project.json"
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1))
+    tmp.replace(path)  # atomic: polling-ul nu citește niciodată un fișier pe jumătate
+
+
+# ---------- status ----------
+
+
+class Progress:
+    """Scrie progresul în baza de date, cel mult de 2 ori pe secundă."""
+
+    def __init__(self, project_id: str, step: str):
+        self.project_id, self.step, self.last = project_id, step, 0.0
+        self.set(0, "", force=True)
+
+    def set(self, value: float, message: str, force: bool = False) -> None:
+        if not force and time.time() - self.last < 0.5:
+            return
+        self.last = time.time()
+        with db.connect() as conn:
+            conn.execute(
+                "UPDATE projects SET step = ?, progress = ?, message = ?, updated_at = ? WHERE id = ?",
+                (self.step, round(min(1.0, max(0.0, value)), 3), message, now(), self.project_id),
+            )
+
+
+def set_status(project_id: str, **fields) -> None:
+    fields["updated_at"] = now()
+    cols = ", ".join(f"{k} = ?" for k in fields)
+    with db.connect() as conn:
+        conn.execute(f"UPDATE projects SET {cols} WHERE id = ?", (*fields.values(), project_id))
+
+
+def jobs() -> dict:
+    return {"running": _running, "queued": len(_queue)}
+
+
+def recover() -> None:
+    """La pornire: joburile întrerupte de un restart nu mai rulează nicăieri."""
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE projects SET status = 'error', error = 'Serverul a repornit în timpul procesării. Pornește din nou.' "
+            "WHERE status IN ('queued', 'processing')"
+        )
+
+
+# ---------- F3: preprocesare ----------
+
+
+def run_ffmpeg(args: list[str], duration: float, on_progress) -> None:
+    """Rulează ffmpeg și raportează 0–1 după timpul procesat."""
+    proc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-nostats", "-progress", "pipe:1", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    assert proc.stdout
+    for line in proc.stdout:
+        if line.startswith("out_time_us=") and duration > 0:
+            us = line.split("=", 1)[1].strip()
+            if us.isdigit():
+                on_progress(int(us) / 1e6 / duration)
+    stderr = proc.stderr.read() if proc.stderr else ""
+    if proc.wait(timeout=600) != 0:
+        raise RuntimeError(stderr[-500:])
+
+
+def preprocess(project_id: str, results: dict) -> None:
+    with db.connect() as conn:
+        clips = [dict(r) for r in conn.execute("SELECT * FROM clips WHERE project_id = ? ORDER BY created_at, rowid", (project_id,))]
+    progress = Progress(project_id, "preprocess")
+    base = project_dir(project_id)
+    work = base / "work"
+    work.mkdir(parents=True, exist_ok=True)
+    total = sum(c["duration"] for c in clips) or 1
+    done_seconds = 0.0
+    out: dict[str, dict] = {}
+
+    for i, clip in enumerate(clips):
+        started = time.time()
+        cid, d = clip["id"], clip["duration"]
+        report = lambda f, i=i: progress.set((done_seconds + f * d) / total, f"{i}/{len(clips)}")  # noqa: E731
+        video, audio, frames_dir = work / f"{cid}.mp4", work / f"{cid}.wav", work / "frames" / cid
+
+        # 720 pe latura scurtă (vertical 720×1280, orizontal 1280×720), 30 fps, sunet AAC stereo.
+        # Clipurile fără sunet primesc liniște, ca montajul de mai târziu să nu aibă cazuri speciale.
+        scale = f"scale={SHORT_SIDE}:-2" if clip["height"] > clip["width"] else f"scale=-2:{SHORT_SIDE}"
+        args = ["-i", str(base / "raw" / clip["file"])]
+        if not clip["has_audio"]:
+            args += ["-f", "lavfi", "-t", str(d), "-i", "anullsrc=r=48000:cl=stereo"]
+        args += [
+            "-map", "0:v:0", "-map", "0:a:0" if clip["has_audio"] else "1:a:0",
+            "-vf", f"{scale},setsar=1,fps={FPS}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", "-shortest", str(video),
+        ]
+        try:
+            run_ffmpeg(args, d, lambda f: report(0.85 * f))
+            # WAV mono pentru librosa + un cadru la FRAME_EVERY secunde, dintr-o singură decodare
+            frames_dir.mkdir(parents=True, exist_ok=True)
+            for old in frames_dir.glob("*.jpg"):
+                old.unlink()
+            run_ffmpeg(
+                ["-i", str(video), "-map", "0:a", "-ac", "1", "-ar", str(WAV_RATE), "-c:a", "pcm_s16le", str(audio),
+                 "-map", "0:v", "-vf", f"fps=1/{FRAME_EVERY},scale=480:-2", "-q:v", "4", str(frames_dir / "%03d.jpg")],
+                d, lambda f: report(0.85 + 0.15 * f),
+            )
+            info = media.probe(video)
+        except (RuntimeError, subprocess.TimeoutExpired, media.InvalidVideo) as e:
+            print(f"preprocess {project_id}/{cid}: {e}", flush=True)
+            raise StepError(f"Nu am putut pregăti clipul {clip['name']}.") from e
+
+        frames = sorted(frames_dir.glob("*.jpg"))
+        rel = lambda p: str(p.relative_to(base))  # noqa: E731
+        out[cid] = {
+            "name": clip["name"],
+            "video": rel(video),
+            "audio": rel(audio),
+            "audio_bytes": audio.stat().st_size,
+            "frames": [rel(f) for f in frames],
+            "frame_every": FRAME_EVERY,
+            "width": info["width"],
+            "height": info["height"],
+            "fps": info["fps"],
+            "duration": info["duration"],
+            "seconds": round(time.time() - started, 2),
+        }
+        done_seconds += d
+        progress.set(done_seconds / total, f"{i + 1}/{len(clips)}", force=True)
+
+    results["preprocess"] = {"clips": out, "seconds": round(sum(c["seconds"] for c in out.values()), 2), "footage_seconds": round(total, 2)}
+
+
+STEPS = [("preprocess", preprocess)]
+
+
+def _run(project_id: str) -> None:
+    global _running
+    _queue.remove(project_id)
+    _running = project_id
+    started = time.time()
+    step = ""
+    try:
+        set_status(project_id, status="processing", error="", job_started=now(), job_finished="")
+        results = read_results(project_id)
+        for step, fn in STEPS:
+            fn(project_id, results)
+            results.setdefault("timings", {})[step] = round(time.time() - started, 2)
+            write_results(project_id, results)
+        set_status(project_id, status="done", progress=1, job_finished=now())
+    except StepError as e:
+        set_status(project_id, status="error", step=step, error=str(e), job_finished=now())
+    except Exception:  # noqa: BLE001 — orice altceva: logăm și arătăm un mesaj generic
+        traceback.print_exc()
+        set_status(project_id, status="error", step=step, error="Ceva nu a mers pe server. Încearcă din nou.", job_finished=now())
+    finally:
+        _running = None
+        print(f"job {project_id}: {time.time() - started:.1f} s", flush=True)
+
+
+def start(project_id: str) -> None:
+    set_status(project_id, status="queued", step="", progress=0, message="", error="")
+    _queue.append(project_id)
+    _executor.submit(_run, project_id)

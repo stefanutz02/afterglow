@@ -5,11 +5,12 @@ import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useLang, Rich } from "@/lib/i18n";
 import { useEvent } from "@/lib/event";
-import { useProject } from "@/lib/useProject";
+import { useProjectLoad } from "@/lib/useProject";
+import { getStatus, startProcessing, type Status } from "@/lib/api";
 import { BPM, CANDIDATES, DURATION, energy, moments } from "@/lib/demo";
 import { EnergyCurve } from "@/components/EnergyCurve";
 
-// Până vine backend-ul, procesarea e simulată pe proiectul demo.
+// Pașii pe care serverul îi face deja (status.steps) arată progresul real; restul, și proiectul demo, sunt simulați.
 // Pragurile (0–1) la care se termină fiecare pas; pasul 3 („caut momentele”) desenează curba.
 const STEP_ENDS = [0.08, 0.3, 0.7, 0.82, 0.93, 1];
 const SIM_SECONDS = 14;
@@ -18,23 +19,65 @@ const REAL_SECONDS = 171; // cât ar dura procesarea reală, pentru estimarea af
 export default function ProcessingPage() {
   const { t, lang } = useLang();
   const { clips } = useEvent();
-  const project = useProject();
-  const [p, setP] = useState(0);
+  const [project, loaded] = useProjectLoad();
+  const real = !!project?.clips.length;
+  const [status, setStatus] = useState<Status | null>(null);
+  const [sim, setSim] = useState(0); // 0–1 din partea simulată
+  const [retry, setRetry] = useState(0);
 
+  // Polling la 1 s cât timp serverul lucrează; un proiect urcat dar nepornit e pornit de aici.
   useEffect(() => {
-    const id = setInterval(() => setP((v) => Math.min(1, v + 0.25 / SIM_SECONDS)), 250);
+    if (!real) return;
+    let stop = false;
+    (async () => {
+      try {
+        let s = await getStatus(project.id);
+        if (s.status === "uploaded" || retry) s = await startProcessing(project.id);
+        while (!stop) {
+          setStatus(s);
+          if (s.status !== "queued" && s.status !== "processing") break;
+          await new Promise((r) => setTimeout(r, 1000));
+          s = await getStatus(project.id);
+        }
+      } catch {
+        if (!stop) setStatus((s) => ({ status: "error", step: s?.step ?? "", steps: s?.steps ?? [], progress: 0, message: "", error: t.event.saveError, elapsed_s: 0, queue: 0 }));
+      }
+    })();
+    return () => {
+      stop = true;
+    };
+  }, [real, retry]);
+
+  const realEnd = real && status?.steps.length ? STEP_ENDS[status.steps.length - 1] : 0;
+  const simulating = loaded && (!real || status?.status === "done");
+  useEffect(() => {
+    if (!simulating) return;
+    const id = setInterval(() => setSim((v) => Math.min(1, v + 0.25 / SIM_SECONDS)), 250);
     return () => clearInterval(id);
-  }, []);
+  }, [simulating]);
+
+  let p = realEnd + sim * (1 - realEnd);
+  let remaining = Math.ceil((1 - p) * REAL_SECONDS);
+  if (real && status && status.status !== "done") {
+    const si = Math.max(0, status.steps.indexOf(status.step));
+    const from = si ? STEP_ENDS[si - 1] : 0;
+    p = status.status === "processing" ? from + (STEP_ENDS[si] - from) * status.progress : from;
+    // estimarea pentru pasul real vine din viteza de până acum; după el, estimarea fixă
+    const stepLeft = status.progress > 0.05 ? (status.elapsed_s * (1 - status.progress)) / status.progress : (STEP_ENDS[si] - from) * REAL_SECONDS;
+    remaining = Math.ceil(stepLeft + (1 - realEnd) * REAL_SECONDS);
+  }
+  const failed = real && status?.status === "error";
 
   const step = STEP_ENDS.findIndex((end) => p < end);
   const done = p >= 1;
   const curveP = Math.min(1, Math.max(0, (p - 0.3) / 0.4));
   const found = moments.filter((m) => m.t / DURATION <= curveP).sort((a, b) => a.t - b.t);
-  const remaining = Math.ceil((1 - p) * REAL_SECONDS);
   const clipCount = project?.clips.length || clips.length || 6;
 
   const details = [
-    `${clipCount} · 720p · 30 fps`,
+    status?.status === "queued"
+      ? t.processing.queued(status.queue)
+      : `${real && status?.message && status.status !== "done" ? status.message : clipCount} ${t.event.clips.toLowerCase()} · 720p · 30 fps`,
     p > 0.08 ? `412 beat · ${BPM} BPM · 4 drop` : t.processing.steps[1][1],
     `${Math.round(curveP * CANDIDATES)} / ${CANDIDATES} · ${t.processing.steps[2][1]}`,
   ];
@@ -51,16 +94,28 @@ export default function ProcessingPage() {
           </h1>
         </div>
         <p className="num pb-2 text-muted" aria-live="polite">
-          {done ? t.processing.done : t.processing.left(remaining >= 60 ? `${Math.floor(remaining / 60)} min ${remaining % 60} s` : `${remaining} s`)}
+          {failed ? "" : done ? t.processing.done : t.processing.left(remaining >= 60 ? `${Math.floor(remaining / 60)} min ${remaining % 60} s` : `${remaining} s`)}
         </p>
       </div>
+
+      {failed && (
+        <div role="alert" className="mt-8 flex flex-col gap-4 rounded-[20px] border border-coral/50 bg-coral/10 px-6 py-5 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="font-medium text-coral">{t.processing.failed}</p>
+            <p className="mt-1 text-sm text-ink/80">{status?.error}</p>
+          </div>
+          <button onClick={() => setRetry((r) => r + 1)} className="btn btn-ghost shrink-0">
+            ↻ {t.processing.retry}
+          </button>
+        </div>
+      )}
 
       <div className="mt-10 grid gap-6 lg:grid-cols-[minmax(0,0.36fr)_minmax(0,1fr)]">
         <section className="glass rounded-[28px] p-5 sm:p-7">
           <p className="kicker px-3">{t.processing.stepsLabel}</p>
           <ol className="mt-4 space-y-1">
             {t.processing.steps.map(([title, sub], i) => {
-              const state = done || i < step ? "done" : i === step ? "active" : "todo";
+              const state = done || i < step ? "done" : i === step ? (failed ? "failed" : "active") : "todo";
               return (
                 <li key={title} className="relative flex gap-4 rounded-[18px] px-3 py-4">
                   {state === "active" && (
@@ -71,6 +126,8 @@ export default function ProcessingPage() {
                       <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: "spring", bounce: 0.35, visualDuration: 0.35 }} className="grid h-9 w-9 place-items-center rounded-full border border-ok/40 bg-ok/10 text-sm text-ok">
                         ✓
                       </motion.span>
+                    ) : state === "failed" ? (
+                      <span className="grid h-9 w-9 place-items-center rounded-full border border-coral/50 bg-coral/10 text-sm font-bold text-coral">!</span>
                     ) : state === "active" ? (
                       <span className="spin h-9 w-9 rounded-full border-[3px] border-white/10 border-t-coral border-r-amber" />
                     ) : (

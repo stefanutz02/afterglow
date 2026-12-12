@@ -5,12 +5,12 @@ import { useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { useLang, Rich } from "@/lib/i18n";
 import {
-  API_URL, ApiError, createProject, deleteClip, deleteProject, fileUrl, getDiagnostics, getHealth, getProject, uploadClip,
-  type Diagnostics, type ProjectInput, type ServerClip,
+  API_URL, ApiError, createProject, deleteClip, deleteProject, fileUrl, getAnalysis, getDiagnostics, getHealth, getProject, processAndWait, projectFile,
+  startProcessing, uploadClip, type Diagnostics, type PreparedClip, type ProjectInput, type ServerClip, type Status,
 } from "@/lib/api";
 import { Stagger, Item } from "@/components/Stagger";
 
-const TESTS = ["health", "f1create", "f1get", "f1invalid", "f1missing", "f2txt", "f2corrupt", "f2upload", "f2thumb", "f2delete", "cleanup"] as const;
+const TESTS = ["health", "f1create", "f1get", "f1invalid", "f1missing", "f3empty", "f2txt", "f2corrupt", "f2upload", "f2thumb", "f3run", "f3files", "f2delete", "cleanup"] as const;
 type TestId = (typeof TESTS)[number];
 type TestState = { status: "pending" | "running" | "ok" | "fail"; ms?: number; detail?: string };
 
@@ -81,6 +81,7 @@ export default function DiagnosticPage() {
       },
       f1invalid: () => expectStatus(createProject({ ...TEST_PROJECT, name: "   " }), 422),
       f1missing: () => expectStatus(getProject("nu-exista"), 404),
+      f3empty: () => expectStatus(startProcessing(need(ctx.id)), 422),
       f2txt: () => expectStatus(uploadClip(need(ctx.id), new File(["salut"], "test.txt"), () => {}), 415),
       f2corrupt: () => expectStatus(uploadClip(need(ctx.id), new File([crypto.getRandomValues(new Uint8Array(20000))], "stricat.mp4"), () => {}), 422),
       f2upload: async () => {
@@ -93,6 +94,21 @@ export default function DiagnosticPage() {
         const res = await fetch(fileUrl(need(ctx.clip).thumb_url));
         if (!res.ok || !res.headers.get("content-type")?.startsWith("image/")) throw new Error(`HTTP ${res.status}`);
         return `${((await res.blob()).size / 1024).toFixed(1)} KB jpeg`;
+      },
+      f3run: async () => {
+        const s = await processAndWait(need(ctx.id));
+        if (s.status !== "done") throw new Error(s.error || s.status);
+        return `${s.elapsed_s} s pe server`;
+      },
+      f3files: async () => {
+        const c = (await getAnalysis(need(ctx.id))).preprocess?.clips[need(ctx.clip).id];
+        if (!c) throw new Error("lipsește din project.json");
+        if (Math.min(c.width, c.height) !== 720 || c.fps !== 30) throw new Error(`${c.width}×${c.height} · ${c.fps} fps`);
+        for (const rel of [c.video, c.audio, c.frames[0]]) {
+          const res = await fetch(projectFile(need(ctx.id), rel), { method: "HEAD" });
+          if (!res.ok) throw new Error(`${rel}: HTTP ${res.status}`);
+        }
+        return `${c.width}×${c.height} · ${c.fps} fps · ${c.frames.length} ${c.frames.length === 1 ? "cadru" : "cadre"} · wav ${(c.audio_bytes / 1024).toFixed(0)} KB`;
       },
       f2delete: async () => {
         await deleteClip(need(ctx.id), need(ctx.clip).id);
@@ -191,6 +207,7 @@ export default function DiagnosticPage() {
             <Row k={t.diag.footage} v={diag ? `${diag.totals.clips_minutes} min · ${diag.totals.clips_gb} GB` : "–"} />
             <Row k={t.diag.dbSize} v={diag ? `${diag.storage.db_mb} MB` : "–"} />
             <Row k={t.diag.writable} v={diag ? (diag.storage.data_dir_writable ? t.diag.yes : t.diag.no) : "–"} good={diag?.storage.data_dir_writable} />
+            <Row k={t.diag.jobs} v={diag ? t.diag.jobsValue(!!diag.jobs.running, diag.jobs.queued) : "–"} />
             <Row k={t.diag.limits} v={diag ? `${diag.limits.max_clips} × ${diag.limits.max_clip_seconds} s · ${diag.limits.max_clip_mb} MB` : "–"} />
           </dl>
           <p className="kicker mt-6">{t.diag.config}</p>
@@ -261,6 +278,22 @@ function ManualUpload({ onDone }: { onDone: () => void }) {
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [results, setResults] = useState<{ clip: ServerClip; ms: number; mbps: number }[]>([]);
+  const [job, setJob] = useState<Status | null>(null);
+  const [prepared, setPrepared] = useState<Record<string, PreparedClip>>({});
+
+  async function preprocess() {
+    if (!projectId) return;
+    setError("");
+    try {
+      const s = await processAndWait(projectId, setJob);
+      if (s.status !== "done") setError(s.error);
+      setPrepared((await getAnalysis(projectId)).preprocess?.clips ?? {});
+    } catch (e) {
+      setError(e instanceof ApiError ? `${e.status} · ${e.detail}` : String(e));
+    }
+    setJob(null);
+    onDone();
+  }
 
   async function upload(file: File) {
     setError("");
@@ -286,6 +319,7 @@ function ManualUpload({ onDone }: { onDone: () => void }) {
     if (projectId) await deleteProject(projectId).catch(() => {});
     setProjectId(null);
     setResults([]);
+    setPrepared({});
     onDone();
   }
 
@@ -297,8 +331,13 @@ function ManualUpload({ onDone }: { onDone: () => void }) {
         <button onClick={() => inputRef.current?.click()} disabled={progress !== null} className="btn btn-ghost">
           ↑ {t.diag.choose}
         </button>
+        {projectId && results.length > 0 && (
+          <button onClick={preprocess} disabled={job !== null || progress !== null} className="btn btn-ghost">
+            {job ? `${t.diag.running} ${job.message} · ${Math.round(job.progress * 100)}%` : t.diag.preprocess}
+          </button>
+        )}
         {projectId && (
-          <button onClick={cleanup} className="btn btn-ghost text-coral">
+          <button onClick={cleanup} disabled={job !== null} className="btn btn-ghost text-coral">
             {t.diag.deleteTest}
           </button>
         )}
@@ -328,7 +367,7 @@ function ManualUpload({ onDone }: { onDone: () => void }) {
 
       <ul className="mt-5 space-y-4">
         {results.map(({ clip, ms, mbps }) => (
-          <motion.li key={clip.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="inset-tint grid grid-cols-[6rem_1fr] gap-4 rounded-[18px] p-3">
+          <motion.li key={clip.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="inset-tint grid grid-cols-[6rem_1fr] gap-x-4 gap-y-3 rounded-[18px] p-3">
             <img src={fileUrl(clip.thumb_url)} alt="" className="aspect-square w-24 rounded-[12px] object-cover" />
             <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-[0.85rem]">
               <dt className="col-span-2 truncate font-medium">{clip.name}</dt>
@@ -342,10 +381,35 @@ function ManualUpload({ onDone }: { onDone: () => void }) {
               <Mini k={t.diag.speed} v={`${mbps.toFixed(1)} MB/s`} />
               <Mini k={t.diag.serverTime} v={`${(ms / 1000).toFixed(1)} s`} />
             </dl>
+            {prepared[clip.id] && <PreparedView projectId={projectId!} c={prepared[clip.id]} />}
           </motion.li>
         ))}
       </ul>
     </section>
+  );
+}
+
+/** Ce a ieșit din F3 pentru un clip: rezoluție, timp, cadrele extrase și sunetul. */
+function PreparedView({ projectId, c }: { projectId: string; c: PreparedClip }) {
+  const { t } = useLang();
+  return (
+    <div className="col-span-2 border-t border-line pt-3">
+      <p className="kicker">{t.diag.output}</p>
+      <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-[0.85rem]">
+        <Mini k={t.diag.resolution} v={`${c.width}×${c.height}`} />
+        <Mini k={t.diag.fps} v={c.fps} />
+        <Mini k={t.diag.frames} v={`${c.frames.length} · ${c.frame_every} s`} />
+        <Mini k={t.diag.procTime} v={`${c.seconds} s`} />
+        <Mini k={t.diag.realtime} v={`${(c.duration / c.seconds).toFixed(1)}×`} />
+        <Mini k="WAV" v={`${(c.audio_bytes / 1024).toFixed(0)} KB`} />
+      </dl>
+      <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1">
+        {c.frames.slice(0, 12).map((f) => (
+          <img key={f} src={projectFile(projectId, f)} alt="" className="h-14 shrink-0 rounded-[6px]" />
+        ))}
+      </div>
+      <audio controls preload="none" src={projectFile(projectId, c.audio)} className="mt-2 h-9 w-full" />
+    </div>
   );
 }
 

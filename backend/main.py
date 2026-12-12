@@ -18,10 +18,11 @@ from pydantic import BaseModel, Field
 
 import db
 import media
+import pipeline
 
 load_dotenv(find_dotenv())
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 STARTED = time.time()
 
 MAX_CLIPS = 10
@@ -33,6 +34,7 @@ CLIP_EXTENSIONS = {".mp4", ".mov"}
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     db.init()
+    pipeline.recover()
     yield
 
 
@@ -119,6 +121,16 @@ def clip_from_row(row) -> Clip:
     )
 
 
+BUSY = ("queued", "processing")
+
+
+def ensure_idle(conn, project_id: str) -> None:
+    """Cât timp rulează procesarea, clipurile nu se schimbă."""
+    status = conn.execute("SELECT status FROM projects WHERE id = ?", (project_id,)).fetchone()
+    if status and status[0] in BUSY:
+        raise HTTPException(409, "Proiectul se procesează acum. Așteaptă să termine.")
+
+
 def load_project(conn, project_id: str) -> Project:
     row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
     if row is None:
@@ -149,6 +161,7 @@ def get_project(project_id: str) -> Project:
 def delete_project(project_id: str):
     with db.connect() as conn:
         load_project(conn, project_id)
+        ensure_idle(conn, project_id)
         conn.execute("DELETE FROM projects WHERE id = ?", (project_id,))
     shutil.rmtree(project_dir(project_id), ignore_errors=True)
 
@@ -161,6 +174,7 @@ def upload_clip(project_id: str, file: UploadFile) -> Clip:
     started = time.time()
     with db.connect() as conn:
         load_project(conn, project_id)
+        ensure_idle(conn, project_id)
         count = conn.execute("SELECT COUNT(*) FROM clips WHERE project_id = ?", (project_id,)).fetchone()[0]
     if count >= MAX_CLIPS:
         raise HTTPException(409, f"Proiectul are deja {MAX_CLIPS} clipuri.")
@@ -229,9 +243,69 @@ def clip_thumb(project_id: str, clip_id: str):
 def delete_clip(project_id: str, clip_id: str):
     with db.connect() as conn:
         row = find_clip(conn, project_id, clip_id)
+        ensure_idle(conn, project_id)
         conn.execute("DELETE FROM clips WHERE id = ?", (clip_id,))
     (project_dir(project_id) / "raw" / row["file"]).unlink(missing_ok=True)
     (project_dir(project_id) / "thumbs" / f"{clip_id}.jpg").unlink(missing_ok=True)
+
+
+# ---------- Procesare (F3 și pașii care vin) ----------
+
+
+class Status(BaseModel):
+    status: str
+    step: str
+    steps: list[str]
+    progress: float
+    message: str
+    error: str
+    elapsed_s: float
+    queue: int
+
+
+@app.post("/api/projects/{project_id}/process", status_code=202)
+def start_processing(project_id: str) -> Status:
+    with db.connect() as conn:
+        project = load_project(conn, project_id)
+        ensure_idle(conn, project_id)
+    if not project.clips:
+        raise HTTPException(422, "Proiectul nu are clipuri.")
+    pipeline.start(project_id)
+    return project_status(project_id)
+
+
+@app.get("/api/projects/{project_id}/status")
+def project_status(project_id: str) -> Status:
+    with db.connect() as conn:
+        row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+    if row is None:
+        raise HTTPException(404, "Proiectul nu există.")
+    elapsed = 0.0
+    if row["job_started"]:
+        end = datetime.fromisoformat(row["job_finished"]) if row["job_finished"] else datetime.now(timezone.utc)
+        elapsed = (end - datetime.fromisoformat(row["job_started"])).total_seconds()
+    return Status(
+        status=row["status"], step=row["step"], steps=[name for name, _ in pipeline.STEPS], progress=row["progress"],
+        message=row["message"], error=row["error"], elapsed_s=round(elapsed, 1), queue=pipeline.jobs()["queued"],
+    )
+
+
+@app.get("/api/projects/{project_id}/analysis")
+def project_analysis(project_id: str) -> dict:
+    """Rezultatele pipeline-ului (project.json): fișiere preprocesate, timpi; mai târziu curba și momentele."""
+    with db.connect() as conn:
+        load_project(conn, project_id)
+    return pipeline.read_results(project_id)
+
+
+@app.api_route("/api/projects/{project_id}/files/{path:path}", methods=["GET", "HEAD"])
+def project_file(project_id: str, path: str):
+    """Fișierele generate, doar din work/ și out/ (nu originalele din raw/)."""
+    base = project_dir(project_id).resolve()
+    target = (base / path).resolve()
+    if not (target.is_relative_to(base / "work") or target.is_relative_to(base / "out")) or not target.is_file():
+        raise HTTPException(404, "Fișierul nu există.")
+    return FileResponse(target)
 
 
 # ---------- Diagnostic: tot ce trebuie știut despre server, fără secrete ----------
@@ -283,6 +357,7 @@ def diagnostics():
             "clips_gb": round(totals["bytes"] / 1e9, 2),
             "clips_minutes": round(totals["seconds"] / 60, 1),
         },
+        "jobs": pipeline.jobs(),
         "limits": {"max_clips": MAX_CLIPS, "max_clip_seconds": MAX_CLIP_SECONDS, "max_clip_mb": MAX_CLIP_BYTES // 1024 // 1024, "extensions": sorted(CLIP_EXTENSIONS)},
         # doar dacă sunt setate, niciodată valorile
         "config": {

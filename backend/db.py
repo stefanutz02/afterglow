@@ -63,3 +63,16 @@ def init() -> None:
             """
         )
         conn.execute("CREATE INDEX IF NOT EXISTS clips_project ON clips(project_id)")
+
+        # coloane adăugate după prima versiune: ALTER TABLE doar dacă lipsesc
+        have = {r["name"] for r in conn.execute("PRAGMA table_info(projects)")}
+        for col, decl in {
+            "step": "TEXT NOT NULL DEFAULT ''",
+            "progress": "REAL NOT NULL DEFAULT 0",
+            "message": "TEXT NOT NULL DEFAULT ''",
+            "error": "TEXT NOT NULL DEFAULT ''",
+            "job_started": "TEXT NOT NULL DEFAULT ''",
+            "job_finished": "TEXT NOT NULL DEFAULT ''",
+        }.items():
+            if col not in have:
+                conn.execute(f"ALTER TABLE projects ADD COLUMN {col} {decl}")
