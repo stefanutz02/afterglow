@@ -6,10 +6,21 @@ spre o țintă comună înainte de look; textul intră și iese pe beat, fără 
 O singură pistă audio: a clipului ancoră.
 """
 
+import threading
 from contextlib import contextmanager
 from pathlib import Path
 
-W, H, FPS = 720, 1280, 30
+W, H, FPS = 720, 1280, 30  # formatul implicit (9:16); aftermovie-ul schimbă doar pentru firul lui, cu frame()
+_frame = threading.local()
+
+
+def frame_size() -> tuple[int, int]:
+    """Formatul montajului pe firul curent: previzualizările rulează în paralel cu randările 16:9."""
+    return getattr(_frame, "wh", (W, H))
+
+
+def positions(w: int) -> dict:
+    return {"top": (w // 2, 0.23, 5), "center": (w // 2, 0.46, 5), "lower": (w // 2, 0.66, 5), "lower_left": (64, 0.73, 4)}
 TARGET_SECONDS = 18.0
 END_CARD = 2.0  # „contul, scurt”: 2 s, nu 4
 DROP_AT = 5.0  # secunda la care vrem drop-ul în reel
@@ -93,7 +104,7 @@ def _two_lines(text: str, short: int = 10) -> list[str]:
 
 
 # poziție: (x, y relativ, aliniere ASS); jos-stânga stă deasupra zonei de caption a aplicațiilor
-POS = {"top": (W // 2, 0.23, 5), "center": (W // 2, 0.46, 5), "lower": (W // 2, 0.66, 5), "lower_left": (64, 0.73, 4)}
+POS = positions(W)
 SIZES = {"s": 42, "m": 60, "l": 80, "xl": 104}
 # lățimea medie a unei litere, în em: fonturile condensate încap mai mari
 WIDTH = {"anton": 0.47, "bebas": 0.42, "playfair": 0.58, "caveat": 0.5, "space": 0.64, "montserrat": 0.74, "archivo": 0.74,
@@ -101,7 +112,7 @@ WIDTH = {"anton": 0.47, "bebas": 0.42, "playfair": 0.58, "caveat": 0.5, "space":
 
 
 def _fit(lines: list[str], base: int, font_key: str, room: int | None = None) -> int:
-    room = room or W - 110
+    room = room or frame_size()[0] - 110
     longest = max((len(x) for x in lines), default=1) or 1
     return max(30, min(base, int(room / (longest * WIDTH.get(font_key, 0.65)))))
 
@@ -151,12 +162,16 @@ def _anim(kind: str, text: str, dur_ms: int, beats_ms: list[int], x: int, y: int
 def text_events(texts: list[dict], beats: list[float], font_key: str, accent: str) -> tuple[list[str], list[str]]:
     import editor
 
+    W, H = frame_size()
+    pos = positions(W)
     styles, events = [], []
     for i, tx in enumerate(texts):
         raw = _clean(tx["text"])
         raw = raw.upper() if tx.get("uppercase") else raw
         mode = tx.get("mode", "title")
-        x, rel_y, align = POS.get(tx.get("position", "top"), POS["top"])
+        x, rel_y, align = pos.get(tx.get("position", "top"), pos["top"])
+        if tx.get("y") is not None:  # mutat de mână în editor (0 = sus, 1 = jos)
+            rel_y = max(0.06, min(0.94, float(tx["y"])))
         room = W - 110 if align == 5 else W - 2 * x
         lines = [raw] if mode == "stamp" else _two_lines(raw, short=14 if mode in ("caption", "pov") else 10)
         size = _fit(lines, SIZES.get(tx.get("size", "l"), 80), font_key, room)
@@ -188,6 +203,7 @@ def write_ass(path: Path, p: dict, card_line: str, card_title: str, label: str =
     """Tot textul arș în video: textele presetului, finalul, „Made with AI”, plus `extra` (subtitrările recap-ului)."""
     import editor
 
+    W, H = frame_size()
     spec = p.get("spec") or {}
     font_key = p.get("font") or "bricolage"
     accent = editor.accent_of({**spec, "grade": p.get("grade")})
@@ -235,6 +251,7 @@ WHIP_FRAMES = 5
 def _fill(clip: dict) -> str:
     """Bucata umple cadrul (720×1280 sau, la aftermovie, 1280×720): aceeași orientare direct, cealaltă întreagă peste
     o copie blurată (un clip vertical într-un aftermovie 16:9 nu se taie la jumătate)."""
+    W, H = frame_size()
     if (clip["height"] >= clip["width"]) == (H >= W):
         return f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}"
     fit = f"scale={W}:-2" if H >= W else f"scale=-2:{H}"
@@ -246,15 +263,16 @@ def _fill(clip: dict) -> str:
 
 @contextmanager
 def frame(w: int, h: int):
-    """Montajul în alt format (aftermovie 16:9). Joburile rulează câte unul (un singur worker), deci schimbarea e sigură."""
-    global W, H, POS
-    old = W, H, POS
-    W, H = w, h
-    POS = {"top": (W // 2, 0.23, 5), "center": (W // 2, 0.46, 5), "lower": (W // 2, 0.66, 5), "lower_left": (64, 0.73, 4)}
+    """Montajul în alt format (aftermovie 16:9), doar pe firul curent: previzualizările din alte fire rămân 9:16."""
+    old = getattr(_frame, "wh", None)
+    _frame.wh = (w, h)
     try:
         yield
     finally:
-        W, H, POS = old
+        if old is None:
+            del _frame.wh
+        else:
+            _frame.wh = old
 
 
 def _persp(z: str, dx: str = "0", dy: str = "0") -> str:
@@ -270,6 +288,7 @@ def _persp(z: str, dx: str = "0", dy: str = "0") -> str:
 
 def _camera(motion: str, frames: int, shake: float, whip_in: bool, whip_out: bool) -> str:
     """Mișcarea camerei. Whip = panoramare rapidă (5 cadre) cu motion blur, nu tranziție xfade."""
+    W = frame_size()[0]
     n = "on"
     z = {
         "static": "1",
@@ -324,6 +343,8 @@ def ffmpeg_args(p: dict, prepared: dict, base: Path, ass: Path, out: Path, audio
     """Execută planul. Fără `audio`: sunetul ancorei, normalizat; cu `audio`: un fișier gata mixat (recap).
     `draft`: previzualizarea rapidă, 360×640, codare ultrarapidă."""
     import editor
+
+    W, H = frame_size()
 
     spec = p.get("spec") or {}
     k = float(spec.get("fx_intensity", 1.0))

@@ -289,7 +289,7 @@ function Dashboard({ id }: { id: string }) {
 
   return (
     <>
-      <Head kicker={`${c.kicker} · ${[ev.date, ev.city].filter(Boolean).join(" · ")}`} title={ev.name}>
+      <Head kicker={[c.kicker, ev.date, ev.city].filter(Boolean).join(" · ")} title={ev.name}>
         <div className="flex flex-wrap items-center gap-2">
           <span className={`chip ${ev.status === "open" ? "text-ok" : ""}`} data-crowd-status={ev.status}>
             <span className={`h-2 w-2 rounded-full ${ev.status === "open" ? "bg-ok" : "bg-muted"}`} /> {c.status[ev.status]}
@@ -298,7 +298,9 @@ function Dashboard({ id }: { id: string }) {
         </div>
       </Head>
 
-      <div className="mt-10 grid gap-6 lg:grid-cols-[minmax(0,0.78fr)_minmax(0,1.22fr)]">
+      <Steps ev={ev} renders={renders} />
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,0.78fr)_minmax(0,1.22fr)]">
         <div className="grid min-w-0 grid-cols-1 content-start gap-6">
           <Links id={id} k={key} />
           <Tickets ev={ev} k={key} onDone={refresh} />
@@ -326,6 +328,29 @@ function Dashboard({ id }: { id: string }) {
         </button>
       </div>
     </>
+  );
+}
+
+/** Cei 4 pași ai organizatorului, cu cel curent evidențiat: ce urmează e mereu clar. */
+function Steps({ ev, renders }: { ev: AdminEvent; renders: Render[] }) {
+  const { t } = useLang();
+  const c = t.crowd;
+  const done = [ev.attendees > 0, ev.clips.some((x) => !x.hidden), !!ev.analysis, renders.some((r) => r.status === "done")];
+  const current = done.findIndex((x) => !x);
+  return (
+    <ol className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" data-steps>
+      {c.todo.map(([title, hint], i) => (
+        <li key={title} className={`glass flex gap-3 rounded-[20px] p-4 ${i === current ? "ring-1 ring-amber/60" : ""}`}>
+          <span className={`num grid h-8 w-8 shrink-0 place-items-center rounded-full text-sm ${done[i] ? "bg-ok/20 text-ok" : i === current ? "bg-amber text-black" : "bg-white/10 text-muted"}`}>
+            {done[i] ? <Icon name="check" size={15} /> : i + 1}
+          </span>
+          <span className="min-w-0">
+            <span className={`block text-[0.95rem] ${done[i] ? "text-muted line-through decoration-white/20" : ""}`}>{title}</span>
+            <span className="block text-[0.78rem] text-muted">{hint}</span>
+          </span>
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -399,6 +424,14 @@ function Tickets({ ev, k, onDone }: { ev: AdminEvent; k: string; onDone: () => v
         <label className="flex items-center gap-2 text-sm text-muted">
           <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} className="accent-amber" /> {c.replace}
         </label>
+        <a
+          className="text-sm text-muted underline underline-offset-4 hover:text-ink"
+          download="bilete-exemplu.csv"
+          href={`data:text/csv;charset=utf-8,${encodeURIComponent("ticket,email\nAB-1234-5678,ana@example.com\n4006381333931,ion@example.com\n")}`}
+          data-sample-csv
+        >
+          {c.sampleCsv}
+        </a>
       </div>
       {msg && <p className="num mt-3 text-sm text-ok">{msg}</p>}
       <button type="button" className="mt-4 flex items-center gap-1 text-sm text-muted hover:text-ink" onClick={() => setShowApi(!showApi)}>

@@ -424,6 +424,105 @@ def sync_clips(project_id: str) -> dict:
     return {**out, "clips": len(onsets), "seconds": round(time.time() - started, 2)}
 
 
+# ---------- Studio: editorul de după randare (manual + chat cu AI) ----------
+
+
+class StudioIn(BaseModel):
+    plan: dict
+    at: float = 0.0
+
+
+class ChatIn(BaseModel):
+    message: str = Field(min_length=1, max_length=600)
+    plan: dict | None = None
+    history: list[dict] = []
+
+
+def studio_context(project_id: str) -> tuple[dict, dict]:
+    with db.connect() as conn:
+        project = load_project(conn, project_id)
+    results = pipeline.read_results(project_id)
+    if not results.get("edit") or not results.get("moments"):
+        raise HTTPException(409, "Montajul nu e gata încă.")
+    return project.model_dump(), results
+
+
+def studio_plan(draft: dict | None, results: dict) -> dict:
+    import studio
+
+    try:
+        return studio.sanitize(draft or results["edit"], results["edit"], results["moments"]["items"], results["preprocess"]["clips"], results["audio"])
+    except studio.StudioError as e:
+        raise HTTPException(422, str(e)) from e
+
+
+@app.post("/api/projects/{project_id}/studio/check")
+def studio_check(project_id: str, body: StudioIn) -> dict:
+    """Planul modificat, validat: granițele lipite de beat, duratele recalculate (UI-ul îl folosește după fiecare tragere)."""
+    _, results = studio_context(project_id)
+    return studio_plan(body.plan, results)
+
+
+@app.post("/api/projects/{project_id}/studio/preview")
+def studio_preview(project_id: str, body: StudioIn) -> dict:
+    _, results = studio_context(project_id)
+    plan = studio_plan(body.plan, results)
+    try:
+        out = pipeline.studio_preview(project_id, plan, body.at)
+    except pipeline.StepError as e:
+        raise HTTPException(500, str(e)) from e
+    return {**out, "plan": plan, "version": int(time.time() * 1000)}
+
+
+@app.post("/api/projects/{project_id}/studio/chat")
+def studio_chat(project_id: str, body: ChatIn) -> dict:
+    """Chatul cu AI: cererea organizatorului → operații pe plan (validate în cod) + un răspuns scurt."""
+    import studio
+
+    project, results = studio_context(project_id)
+    plan = studio_plan(body.plan, results)
+    lang = "en" if project["language"] == "en" else "ro"
+    try:
+        out = studio.ask(body.message, body.history, plan, results["moments"]["items"], lang)
+    except studio.StudioError as e:
+        raise HTTPException(503, str(e)) from e
+    changed, done = studio.apply(out.ops, plan, results["moments"]["items"])
+    new = studio_plan(changed, results)
+    return {"reply": out.reply, "done": done, "plan": new, "focus": max(0.0, min(out.focus, new["duration"] - 1))}
+
+
+@app.post("/api/projects/{project_id}/studio/render", status_code=202)
+def studio_render(project_id: str, body: StudioIn) -> Status:
+    """Randează din nou reel-ul și recap-ul cu planul din Studio (fără reanaliză, aceeași voce dacă durata e aceeași)."""
+    with db.connect() as conn:
+        load_project(conn, project_id)
+        ensure_idle(conn, project_id)
+    _, results = studio_context(project_id)
+    plan = studio_plan(body.plan, results)
+    if not results["edit"].get("manual"):
+        results["edit_auto"] = results["edit"]  # montajul AI, ca organizatorul să poată reveni la el
+    plan["version"] = results["edit"].get("version", 0) + 1
+    results["edit"] = plan
+    pipeline.write_results(project_id, results)
+    pipeline.start(project_id, only={"reel", "recap"})
+    return project_status(project_id)
+
+
+@app.post("/api/projects/{project_id}/studio/reset", status_code=202)
+def studio_reset(project_id: str) -> Status:
+    """Înapoi la montajul făcut de AI (înainte de modificările din Studio)."""
+    with db.connect() as conn:
+        load_project(conn, project_id)
+        ensure_idle(conn, project_id)
+    _, results = studio_context(project_id)
+    if not results.get("edit_auto"):
+        raise HTTPException(409, "Montajul nu a fost modificat în Studio.")
+    results["edit"] = {**results.pop("edit_auto"), "version": results["edit"].get("version", 0) + 1}
+    pipeline.write_results(project_id, results)
+    pipeline.start(project_id, only={"reel", "recap"})
+    return project_status(project_id)
+
+
 class Preview(BaseModel):
     file: str
     seconds: float

@@ -8,6 +8,7 @@ const paths = {
   retry: "M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6",
   copy: "M9 9h10v10H9zM5 15V5h10",
   chevron: "M6 9l6 6 6-6",
+  edit: "M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4",
 } as const;
 
 export type IconName = keyof typeof paths | "play" | "pause";

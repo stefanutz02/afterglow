@@ -21,6 +21,7 @@ import media
 import editor
 import kit
 import moments
+import music
 import recap
 import reel
 import sync
@@ -387,6 +388,7 @@ def make_edit(project_id: str, results: dict) -> None:
     plan["seconds"] = round(time.time() - started, 2)
     plan["version"] = results.get("edit", {}).get("version", 0) + 1  # crește la fiecare „Editează din nou”
     results["edit"] = plan
+    results.pop("edit_auto", None)  # un montaj nou de la AI: modificările vechi din Studio nu mai au sens
     progress.set(1, plan["source"], force=True)
 
 
@@ -405,7 +407,8 @@ def render_reel(project_id: str, results: dict) -> None:
     reel.write_ass(ass, p, card_line, project["name"], label=reel.ai_label(p.get("style")))
     out, poster = base / "out" / "reel.mp4", base / "out" / "reel.jpg"
     try:
-        run_ffmpeg(reel.ffmpeg_args(p, results["preprocess"]["clips"], base, ass, out), p["duration"], lambda f: progress.set(0.95 * f, f"{len(p['cuts'])}"))
+        seg = track_segment(p, base / "work" / "reel-music.wav")
+        run_ffmpeg(reel.ffmpeg_args(p, results["preprocess"]["clips"], base, ass, out, audio=seg), p["duration"], lambda f: progress.set(0.95 * f, f"{len(p['cuts'])}"))
         info = media.probe(out)
         check_length(info, p["duration"], "reel")
         media.thumbnail(out, poster, at=min(1.2, p["duration"] / 2))  # coperta: primul cadru, cu textul scris
@@ -427,6 +430,20 @@ def render_reel(project_id: str, results: dict) -> None:
     }
     make_cover(project_id, results)
     progress.set(1, f"{len(p['cuts'])}", force=True)
+
+
+def track_segment(p: dict, out: Path) -> Path | None:
+    """Piesa aleasă în Studio în locul sunetului filmat: bucata ei, gata normalizată (None = sunetul clipului ancoră)."""
+    t = music.find((p.get("music") or {}).get("track") or "")
+    if not t:
+        return None
+    music.segment(t, p["audio_start"], p["duration"], out)
+    return out
+
+
+def music_source(p: dict, prepared: dict, base: Path) -> Path:
+    t = music.find((p.get("music") or {}).get("track") or "")
+    return music.local_file(t) if t else base / prepared[p["anchor"]]["video"]
 
 
 def make_cover(project_id: str, results: dict, moment_id: str | None = None, title: str | None = None) -> dict:
@@ -465,14 +482,19 @@ def render_recap(project_id: str, results: dict) -> None:
     with db.connect() as conn:
         project = dict(conn.execute("SELECT name, language, theme FROM projects WHERE id = ?", (project_id,)).fetchone())
     lang = "en" if project["language"] == "en" else "ro"
-    rp = {k: v for k, v in results["reel"].items() if k in ("anchor", "audio_start", "duration", "tempo", "beats", "cuts", "card", "grade", "font", "spec", "intro")}
+    rp = {k: v for k, v in results["reel"].items() if k in ("anchor", "audio_start", "duration", "tempo", "beats", "cuts", "card", "grade", "font", "spec", "intro", "music", "sub_y")}
     prepared = results["preprocess"]["clips"]
-    anchor = results["audio"]["clips"][rp["anchor"]]
+    track = music.find((rp.get("music") or {}).get("track") or "")
+    anchor = music.analysis(track) if track else results["audio"]["clips"][rp["anchor"]]
     drops = [d["t"] - rp["audio_start"] for d in anchor["drops"] if 0.5 < d["t"] - rp["audio_start"] < rp["duration"] - 2]
     drop = round(drops[0], 1) if drops else None
 
     progress.set(0.02, "script")
-    script = recap.write_script(project, lang, rp, drop)
+    old = results.get("recap") or {}
+    if results["reel"].get("manual") and old.get("script") and old.get("duration") == rp["duration"]:
+        script = old["script"]  # modificare din Studio: aceeași voce (fără credite TTS în plus), doar imaginea / muzica se schimbă
+    else:
+        script = recap.write_script(project, lang, rp, drop)
     lines = script["variants"][script["chosen"]]["lines"]
 
     progress.set(0.15, "voce")
@@ -493,7 +515,7 @@ def render_recap(project_id: str, results: dict) -> None:
     try:
         recap.voice_track(files, starts, speed, rp["duration"], voice_wav)
         progress.set(0.3, "mix")
-        recap.mix(base / prepared[rp["anchor"]]["video"], rp["audio_start"], rp["duration"], voice_wav, mix_wav)
+        recap.mix(music_source(rp, prepared, base), rp["audio_start"], rp["duration"], voice_wav, mix_wav)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
         print(f"recap audio {project_id}: {(e.stderr or b'')[-400:] or e}", flush=True)
         raise StepError("Nu am putut mixa vocea cu muzica.") from e
@@ -518,7 +540,7 @@ def render_recap(project_id: str, results: dict) -> None:
     # subtitrările în fontul editului; textele editorului rămân doar în reel (aici vorbește vocea)
     accent = editor.accent_of({**(rp.get("spec") or {}), "grade": rp.get("grade")})
     sub_style = (results["reel"].get("style") or {}).get("subtitles") or "pop"
-    styles, events = recap.subtitle_events(words, reel._ts, reel.W, reel.H, rp.get("font") or "bricolage", accent, sub_style)
+    styles, events = recap.subtitle_events(words, reel._ts, reel.W, reel.H, rp.get("font") or "bricolage", accent, sub_style, rp.get("sub_y"))
     reel.write_ass(ass, rp, card_line, project["name"], label=label, extra=(styles, events), with_texts=False)
     out, poster = base / "out" / "recap.mp4", base / "out" / "recap.jpg"
     try:
@@ -591,6 +613,32 @@ def quick_preview(project_id: str, style: dict) -> dict:
         "texts": [t["text"] for t in plan["texts"]], "end_line": (plan.get("card") or {}).get("line", ""),
         "cuts": len(p["cuts"]), "spec": plan["spec"],
     }
+
+
+def studio_preview(project_id: str, plan: dict, at: float) -> dict:
+    """Studio: câteva secunde din planul modificat, de la `at`, la 360p (ca la previzualizarea rapidă)."""
+    import studio
+
+    started = time.time()
+    results = read_results(project_id)
+    base = project_dir(project_id)
+    with db.connect() as conn:
+        name = conn.execute("SELECT name FROM projects WHERE id = ?", (project_id,)).fetchone()[0]
+    p = studio.window(plan, at)
+    out = base / "out" / "studio-preview.mp4"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    ass = base / "work" / "studio-preview.ass"
+    with _preview_lock:
+        reel.write_ass(ass, p, "", name, label=reel.ai_label(plan.get("style")))
+        try:
+            seg = track_segment(p, base / "work" / "studio-music.wav")
+            subprocess.run(["ffmpeg", "-v", "error", "-y", *reel.ffmpeg_args(p, results["preprocess"]["clips"], base, ass, out, audio=seg, draft=True)],
+                           check=True, capture_output=True, timeout=120)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as e:
+            print(f"studio preview {project_id}: {(getattr(e, 'stderr', b'') or b'')[-600:]!r}", flush=True)
+            raise StepError("Nu am putut face previzualizarea.") from e
+    start = max(0.0, min(at, plan["duration"] - min(studio.PREVIEW_SECONDS, plan["duration"])))
+    return {"file": "out/studio-preview.mp4", "start": round(start, 3), "duration": p["duration"], "seconds": round(time.time() - started, 2)}
 
 
 def write_texts(project_id: str, results: dict, tone: str | None = None) -> None:

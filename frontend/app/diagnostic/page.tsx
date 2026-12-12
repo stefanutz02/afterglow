@@ -14,9 +14,10 @@ import { EnergyCurve } from "@/components/EnergyCurve";
 import { PRESET_SPECS } from "@/lib/presets";
 import { exportZip } from "@/lib/exportKit";
 import { readZip } from "@/lib/zip";
-import { closeEvent, createEvent, createRenders, deleteEvent, eventStatus, getMe, importAttendees, listRenders, login, renderFile, uploadCrowdClip, type Render } from "@/lib/crowd";
+import { closeEvent, createEvent, createRenders, deleteEvent, eventStatus, getMe, getMusic, importAttendees, listRenders, login, renderFile, uploadCrowdClip, type Render } from "@/lib/crowd";
+import { studioChat, studioCheck, studioPreview, studioRender, studioReset, type Plan } from "@/lib/studio";
 
-const TESTS = ["health", "f1create", "f1get", "f1invalid", "f1missing", "f3empty", "f2txt", "f2corrupt", "f2compress", "f2upload", "f2thumb", "f3early", "f3run", "f3files", "f4audio", "f5vision", "f6moments", "f7reel", "f7edit", "f8recap", "f9kit", "f9tone", "f11eta", "f12demo", "f7presets", "f7preview", "f7redo", "f7length", "f13cover", "f15subs", "f16zip", "f17sync", "f19event", "f19render", "f2delete", "cleanup"] as const;
+const TESTS = ["health", "f1create", "f1get", "f1invalid", "f1missing", "f3empty", "f2txt", "f2corrupt", "f2compress", "f2upload", "f2thumb", "f3early", "f3run", "f3files", "f4audio", "f5vision", "f6moments", "f7reel", "f7edit", "f8recap", "f9kit", "f9tone", "f11eta", "f12demo", "f7presets", "f7preview", "f7redo", "f7length", "f13cover", "f15subs", "f16zip", "f17sync", "f20studio", "f20chat", "f20render", "f19event", "f19render", "f2delete", "cleanup"] as const;
 type TestId = (typeof TESTS)[number];
 type TestState = { status: "pending" | "running" | "ok" | "fail"; ms?: number; detail?: string };
 
@@ -63,7 +64,7 @@ export default function DiagnosticPage() {
   async function runAll() {
     setRunning(true);
     setTests(Object.fromEntries(TESTS.map((id) => [id, { status: "pending" }])) as Record<TestId, TestState>);
-    const ctx: { id?: string; clip?: ServerClip; running?: Status[]; ev?: { id: string; key: string; cats: string[] } } = {};
+    const ctx: { id?: string; clip?: ServerClip; running?: Status[]; ev?: { id: string; key: string; cats: string[] }; studio?: Plan } = {};
     const need = <T,>(v: T | undefined): T => {
       if (v === undefined) throw new Error("depinde de un test anterior care a eșuat");
       return v;
@@ -382,6 +383,53 @@ export default function DiagnosticPage() {
         } finally {
           await deleteClip(need(ctx.id), copy.id);
         }
+      },
+      // F20 Studio: planul modificat e validat de server (tăieturile pe beat, clip inexistent refuzat), previzualizarea reală iese
+      f20studio: async () => {
+        const a = await getAnalysis(need(ctx.id));
+        const plan = { ...(a.edit as unknown as Plan) };
+        if (plan.cuts.length < 2) throw new Error("montajul are un singur cadru");
+        const moved = { ...plan, cuts: plan.cuts.map((c, i) => (i === 1 ? { ...c, at: c.at + 0.05 } : c)), texts: plan.texts.map((x, i) => (i === 0 ? { ...x, y: 0.62 } : x)), sub_y: 0.5 };
+        const ok = await studioCheck(need(ctx.id), moved);
+        const beat = ok.beats.some((b) => Math.abs(b - ok.cuts[1].at) < 0.04);
+        if (!beat && Math.abs(ok.cuts[1].at - plan.cuts[1].at) > 0.1) throw new Error(`tăietura 2 la ${ok.cuts[1].at}, nu pe beat`);
+        const sum = ok.cuts.reduce((x, c) => x + c.duration, 0) + (ok.card?.duration ?? 0);
+        if (Math.abs(sum - ok.duration) > 0.05) throw new Error(`duratele însumate ${sum.toFixed(2)} ≠ ${ok.duration}`);
+        if (ok.texts[0] && ok.texts[0].y !== 0.62) throw new Error(`textul nu s-a mutat (y ${ok.texts[0].y})`);
+        await expectStatus(studioCheck(need(ctx.id), { ...plan, cuts: plan.cuts.map((c, i) => (i === 0 ? { ...c, moment: "zz", clip: "nu-exista" } : c)) }), 422);
+        const p = await studioPreview(need(ctx.id), ok, 1);
+        const head = await fetch(projectFile(need(ctx.id), p.file), { method: "HEAD" });
+        if (!head.ok) throw new Error(`previzualizarea nu se descarcă (${head.status})`);
+        ctx.studio = ok;
+        return `${ok.cuts.length} cadre, validat · previzualizare ${p.duration} s în ${p.seconds} s`;
+      },
+      // Chatul: cu cheie Gemini aplică operații; fără cheie, răspunde prietenos cu 503 (editorul manual merge oricum)
+      f20chat: async () => {
+        try {
+          const r = await studioChat(need(ctx.id), "pune ultimul cadru primul și mută textul mai jos", need(ctx.studio), []);
+          return `AI: „${r.reply}” · ${r.done.length} modificări (${r.done.join("; ") || "-"})`;
+        } catch (e) {
+          if (e instanceof ApiError && e.status === 503) return `fără Gemini: ${e.detail}`;
+          throw e;
+        }
+      },
+      // Randarea din Studio: piesă din bibliotecă în locul sunetului filmat, se refac doar reel + recap, apoi înapoi la montajul AI
+      f20render: async () => {
+        const plan = need(ctx.studio);
+        const track = (await getMusic()).tracks[0];
+        const withMusic = await studioCheck(need(ctx.id), { ...plan, music: { track: track.id }, audio_start: null });
+        let s = await studioRender(need(ctx.id), withMusic);
+        s = await waitDone(need(ctx.id), s);
+        if (s.status === "error") throw new Error(s.error);
+        const a = await getAnalysis(need(ctx.id));
+        const reel = a.reel as Reel & { manual?: boolean; music?: { track?: string } };
+        if (!reel.manual || reel.music?.track !== track.id) throw new Error("reel-ul nu are modificările din Studio");
+        s = await studioReset(need(ctx.id));
+        s = await waitDone(need(ctx.id), s);
+        if (s.status === "error") throw new Error(s.error);
+        const back = (await getAnalysis(need(ctx.id))).reel as Reel & { manual?: boolean };
+        if (back.manual) throw new Error("„Revino la montajul AI” n-a mers");
+        return `„${track.title}” de la ${withMusic.audio_start} s · reel ${reel.real_duration} s · recap refăcut · înapoi la AI`;
       },
       // F19: eveniment cu public, bilet fictiv (fără date reale), import prin API, un cod greșit e refuzat
       f19event: async () => {

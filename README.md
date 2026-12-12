@@ -6,7 +6,7 @@ Afterglow transformă clipurile filmate cu telefonul la un concert sau festival 
 
 **Aplicația live:** https://afterglow.erainnovations.ro  ·  **API:** https://api-afterglow.erainnovations.ro/api/health  ·  **Diagnostic live:** https://afterglow.erainnovations.ro/diagnostic/
 
-Făcut de [Era Innovations](https://erainnovations.ro) la **Hackstage.ai 2026** (12–13 decembrie, HALO Events, București).  ·  Versiunea curentă: **0.20.0**
+Făcut de [Era Innovations](https://erainnovations.ro) la **Hackstage.ai 2026** (12–13 decembrie, HALO Events, București).  ·  Versiunea curentă: **0.21.0**
 
 ![Prima pagină](screenshots/readme/00-landing.jpg)
 
@@ -127,6 +127,11 @@ Organizatorul creează evenimentul și categoriile (artiști, scene, zone), înc
 |---|---|
 | <img src="screenshots/readme/09-incarca-mobil.jpg" width="300" alt="Pagina participantului"> | <img src="screenshots/readme/real-aftermovie.jpg" width="520" alt="Aftermovie 16:9"> |
 
+### 10 · Studio: editezi montajul după randare
+După randare, organizatorul deschide **Studio** din ecranul de rezultat. Previzualizarea merge **live în browser** (clipurile pregătite, sincronizate pe muzică, textele și subtitrările ca straturi), iar timeline-ul arată cadrele pe beat-uri: tragi o margine și se lipește de beat, apeși pe un cadru și alegi alt moment, altă parte din clip, viteza (slow-motion), mișcarea, intrarea și efectele. Textele și subtitrările se mută trăgându-le direct pe video. Muzica: sunetul filmat sau o piesă din biblioteca fără copyright, pornită din partea ei cea mai bună, cu tăieturile relipite pe beat-urile ei. Sau îi scrii **AI-ului** în chat („pune artificiile la început și textul mai jos”): el răspunde, face modificările și îți arată 5 secunde randate exact înainte să randezi tot. Modificările nerandate rămân în browser; „Revino la montajul AI” anulează tot.
+
+![Studio: previzualizare live, chat cu AI, timeline pe beat](screenshots/readme/10-studio.jpg)
+
 ### 06 · Diagnostic
 Pagină publică de verificare: testează API-ul funcție cu funcție (creare proiect, upload, procesare, montaj, voce) și arată starea serverului: unelte, chei setate (fără valori), credite ElevenLabs rămase, ultimele procesări.
 
@@ -189,12 +194,13 @@ Detalii care contează:
 | F15 | Stiluri de subtitrare: Pop, Bold galben, Minimal alb, Karaoke | ✅ |
 | F16 | Export ZIP: video, coperți, texte, calendar `.ics`, carusel, momente | ✅ |
 | F17 | Multi-cameră: clipurile filmate în același timp, sincronizate după sunet, cel mai bun unghi | ✅ |
+| F20 | Studio: editorul de după randare (timeline pe beat, cadre, viteză, texte și subtitrări mutate pe video, muzică) + chat cu AI cu previzualizare de 5 s | ✅ |
 | F19 | Evenimente cu public: bilete (CSV / API), participanții urcă pe categorii, reel-uri cu variante + aftermovie 16:9, bibliotecă, muzică fără copyright | ✅ |
 | — | Durată la alegere pentru reel/recap, eticheta AI opțională | ✅ |
 | — | „Editează din nou” în alt stil fără reanaliză + previzualizare rapidă de 6 s | ✅ |
 | — | Pagina `/diagnostic/` cu teste automate pe fiecare funcție | ✅ |
 
-**Nu facem (intenționat):** conturi, plăți, editor manual de timeline, postare directă pe rețele, aplicație mobilă. Ce urmează după hackathon: montaj multi-cameră pe aceeași pistă audio (tăieturi între unghiuri în timpul aceluiași moment), brand kit (logo-uri de sponsori), programare automată a postărilor.
+**Nu facem (intenționat):** conturi, plăți, editor de video de la zero (Studio editează montajul făcut de AI, pe beat), postare directă pe rețele, aplicație mobilă. Ce urmează după hackathon: montaj multi-cameră pe aceeași pistă audio (tăieturi între unghiuri în timpul aceluiași moment), brand kit (logo-uri de sponsori), programare automată a postărilor.
 
 ## Cum răspunde la criteriile de jurizare
 

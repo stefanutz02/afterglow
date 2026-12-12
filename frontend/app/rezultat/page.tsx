@@ -122,6 +122,18 @@ export default function ResultPage() {
         </Item>
 
         <div className="grid content-start gap-6">
+          {project && a?.edit && !demo && (
+            <Item className="glass flex flex-col gap-4 rounded-[28px] p-6 sm:flex-row sm:items-center sm:justify-between sm:p-7" data-studio-cta>
+              <div>
+                <p className="kicker">{t.studio.kicker}</p>
+                <p className="title mt-2 text-[1.2rem]">{t.studio.open}</p>
+                <p className="mt-1 text-sm text-muted">{t.studio.openHint}</p>
+              </div>
+              <Link href={`/studio/?id=${project.id}`} className="btn btn-primary !min-h-12 shrink-0 !px-6">
+                <Icon name="edit" size={16} /> {t.studio.open}
+              </Link>
+            </Item>
+          )}
           {project && a?.edit && !demo && <RedoPanel projectId={project.id} edit={a.edit} initial={project.edit_style} onDone={() => load(project.id)} maxClip={Math.max(0, ...project.clips.map((c) => c.duration))} />}
           {demo && a?.edit && (
             <Item className="glass rounded-[28px] p-6 sm:p-8">

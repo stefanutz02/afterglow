@@ -437,7 +437,8 @@ def throttle(key: str) -> None:
 
 @router.post("/{event_id}/login")
 def login(event_id: str, data: LoginIn, request: Request) -> dict:
-    key = f"{event_id}:{request.headers.get('x-forwarded-for', request.client.host if request.client else '')}"
+    # IP-ul vine de la uvicorn (--proxy-headers îl ia din nginx); antetul X-Forwarded-For trimis de client se poate falsifica
+    key = f"{event_id}:{request.client.host if request.client else ''}"
     throttle(key)
     with db.connect() as conn:
         ev = load_event(conn, event_id)

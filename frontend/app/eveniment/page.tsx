@@ -53,6 +53,8 @@ export default function EventPage() {
   const [errors, setErrors] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [submitError, setSubmitError] = useState("");
+  const [more, setMore] = useState(false);
+  const [styleOpen, setStyleOpen] = useState(false);
   const [nameMissing, setNameMissing] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
   // proiectul creat la primul click; o reîncercare după un upload picat îl refolosește
@@ -228,6 +230,18 @@ export default function EventPage() {
               />
               {nameMissing && <span className="text-sm text-coral">{t.event.nameRequired}</span>}
             </Field>
+            <Field label={t.event.language} as="div">
+              <Segmented id="language" options={t.event.languages} value={form.language} onChange={(i) => set("language", i as EventForm["language"])} />
+            </Field>
+            <details className="group inset-tint rounded-2xl px-4 py-3" open={more} onToggle={(e) => setMore((e.target as HTMLDetailsElement).open)}>
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-[0.95rem]">
+                <span>
+                  {t.event.more}
+                  <span className="block text-[0.78rem] text-muted">{t.event.moreHint}</span>
+                </span>
+                <Icon name="chevron" size={16} className="transition-transform group-open:rotate-180" />
+              </summary>
+              <div className="mt-5 grid gap-5">
             <div className="grid grid-cols-[1.4fr_1fr] gap-4">
               <Field label={t.event.artist}>
                 <input className="field" value={form.artist} onChange={(e) => set("artist", e.target.value)} placeholder="Global Records" />
@@ -242,15 +256,14 @@ export default function EventPage() {
             <Field label={t.event.tickets}>
               <input className="field" value={form.tickets} onChange={(e) => set("tickets", e.target.value)} placeholder="hackstage.ai/2027" />
             </Field>
-            <Field label={t.event.language} as="div">
-              <Segmented id="language" options={t.event.languages} value={form.language} onChange={(i) => set("language", i as EventForm["language"])} />
-            </Field>
             <Field label={t.event.tone} as="div">
               <Segmented id="tone" options={t.event.tones} value={form.tone} onChange={(i) => set("tone", i as EventForm["tone"])} />
             </Field>
             <Field label={t.event.theme} as="div">
               <Segmented id="theme" options={t.event.themes} value={form.theme} onChange={(i) => set("theme", i as EventForm["theme"])} />
             </Field>
+              </div>
+            </details>
           </div>
         </Item>
 
@@ -390,11 +403,21 @@ export default function EventPage() {
         </Item>
 
         <Item className="glass rounded-[28px] p-6 sm:p-9 lg:col-span-2">
-          <h2 className="title text-[1.35rem]">{t.style.title}</h2>
-          <p className="mt-2 max-w-[62ch] text-[0.92rem] text-muted">{t.style.hint}</p>
-          <div className="mt-6">
-            <EditStyleForm value={form.style} onChange={(v) => setForm({ ...form, style: v })} maxClip={clips.length ? Math.max(...clips.map((c) => c.duration || 0)) : undefined} />
-          </div>
+          <details className="group" open={styleOpen} onToggle={(e) => setStyleOpen((e.target as HTMLDetailsElement).open)}>
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-4">
+              <span>
+                <span className="title block text-[1.35rem]">{t.style.title}</span>
+                <span className="mt-2 block max-w-[62ch] text-[0.92rem] text-muted">{t.event.styleSummary}</span>
+              </span>
+              <span className="btn btn-ghost !min-h-11 shrink-0 !px-4 text-sm">
+                {styleOpen ? t.event.styleClose : t.event.styleOpen} <Icon name="chevron" size={15} className="transition-transform group-open:rotate-180" />
+              </span>
+            </summary>
+            <p className="mt-4 max-w-[62ch] text-[0.92rem] text-muted">{t.style.hint}</p>
+            <div className="mt-6">
+              <EditStyleForm value={form.style} onChange={(v) => setForm({ ...form, style: v })} maxClip={clips.length ? Math.max(...clips.map((c) => c.duration || 0)) : undefined} />
+            </div>
+          </details>
         </Item>
       </Stagger>
 

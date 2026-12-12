@@ -373,7 +373,8 @@ def _esc(text: str) -> str:
     return text.replace("{", "(").replace("}", ")")
 
 
-def subtitle_events(words: list[dict], ts, W: int, H: int, font_key: str, accent: str = "&H0047B5FF&", mode: str = "pop") -> tuple[list[str], list[str]]:
+def subtitle_events(words: list[dict], ts, W: int, H: int, font_key: str, accent: str = "&H0047B5FF&", mode: str = "pop",
+                    y_rel: float | None = None) -> tuple[list[str], list[str]]:
     """Subtitrările cuvânt cu cuvânt, în 4 stiluri (F15):
     - pop: 1–3 cuvinte, cel spus acum în culoarea de accent, puțin mai mare (stilul de până acum);
     - bold: galben, majuscule, contur negru gros, 1–2 cuvinte, cu „pop” la fiecare grup (stilul TikTok clasic);
@@ -383,7 +384,7 @@ def subtitle_events(words: list[dict], ts, W: int, H: int, font_key: str, accent
 
     mode = mode if mode in SUBTITLE_STYLES else "pop"
     events: list[str] = []
-    y = round(H * 0.7)
+    y = round(H * (y_rel if y_rel is not None else 0.7))  # y_rel: mutate în Studio
 
     def ends(gs: list[list[dict]], gi: int) -> float:
         g_end = gs[gi][-1]["end"]
@@ -395,7 +396,7 @@ def subtitle_events(words: list[dict], ts, W: int, H: int, font_key: str, accent
         gs = groups(words, size=6, gap=0.5)
         for gi, g in enumerate(gs):
             text = " ".join(_esc(w["text"]) for w in g)
-            events.append(f"Dialogue: 3,{ts(g[0]['start'])},{ts(ends(gs, gi))},Sub,,0,0,0,,{{\\pos({W // 2},{round(H * 0.8)})\\fad(120,80)}}{text}")
+            events.append(f"Dialogue: 3,{ts(g[0]['start'])},{ts(ends(gs, gi))},Sub,,0,0,0,,{{\\pos({W // 2},{round(H * (y_rel if y_rel is not None else 0.8))})\\fad(120,80)}}{text}")
         return style, events
 
     if mode == "karaoke":
