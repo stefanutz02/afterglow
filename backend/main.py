@@ -1,24 +1,33 @@
 """Afterglow API, public la https://api-afterglow.erainnovations.ro. Toate rutele încep cu /api/."""
 
 import os
+import platform
 import secrets
 import shutil
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Literal
 
 from dotenv import find_dotenv, load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 import db
+import media
 
 load_dotenv(find_dotenv())
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 STARTED = time.time()
+
+MAX_CLIPS = 10
+MAX_CLIP_SECONDS = 60
+MAX_CLIP_BYTES = 500 * 1024 * 1024  # un minut 4K de pe telefon are ~400 MB
+CLIP_EXTENSIONS = {".mp4", ".mov"}
 
 
 @asynccontextmanager
@@ -38,16 +47,27 @@ app.add_middleware(
 )
 
 
+def data_dir() -> Path:
+    return Path(os.getenv("DATA_DIR", "data"))
+
+
+def project_dir(project_id: str) -> Path:
+    return data_dir() / "projects" / project_id
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
 @app.get("/api/health")
 def health():
-    data_dir = os.getenv("DATA_DIR", "")
     return {
         "ok": True,
         "service": "afterglow-api",
         "version": VERSION,
         "uptime_s": round(time.time() - STARTED),
         "ffmpeg": shutil.which("ffmpeg") is not None,
-        "data_dir_writable": bool(data_dir) and os.access(data_dir, os.W_OK),
+        "data_dir_writable": os.access(data_dir(), os.W_OK),
     }
 
 
@@ -66,22 +86,55 @@ class ProjectIn(BaseModel):
     tone: Literal["energic", "elegant", "amuzant"] = "energic"
 
 
+class Clip(BaseModel):
+    id: str
+    name: str
+    size: int
+    duration: float
+    width: int
+    height: int
+    fps: float
+    codec: str
+    has_audio: bool
+    orientation: Literal["vertical", "horizontal"]
+    thumb_url: str
+    created_at: str
+
+
 class Project(ProjectIn):
     id: str
     status: str
     created_at: str
     updated_at: str
+    clips: list[Clip] = []
+
+
+def clip_from_row(row) -> Clip:
+    r = dict(row)
+    return Clip(
+        **{k: r[k] for k in ("id", "name", "size", "duration", "width", "height", "fps", "codec", "created_at")},
+        has_audio=bool(r["has_audio"]),
+        orientation="vertical" if r["height"] > r["width"] else "horizontal",
+        thumb_url=f"/api/projects/{r['project_id']}/clips/{r['id']}/thumb",
+    )
+
+
+def load_project(conn, project_id: str) -> Project:
+    row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+    if row is None:
+        raise HTTPException(404, "Proiectul nu există.")
+    clips = conn.execute("SELECT * FROM clips WHERE project_id = ? ORDER BY created_at, rowid", (project_id,)).fetchall()
+    return Project(**dict(row), clips=[clip_from_row(c) for c in clips])
 
 
 @app.post("/api/projects", status_code=201)
 def create_project(data: ProjectIn) -> Project:
-    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    project = Project(**data.model_dump(), id=secrets.token_hex(6), status="created", created_at=now, updated_at=now)
+    project = Project(**data.model_dump(), id=secrets.token_hex(6), status="created", created_at=now(), updated_at=now())
     with db.connect() as conn:
         conn.execute(
             "INSERT INTO projects (id, name, artist, date, city, tickets, language, tone, status, created_at, updated_at) "
             "VALUES (:id, :name, :artist, :date, :city, :tickets, :language, :tone, :status, :created_at, :updated_at)",
-            project.model_dump(),
+            project.model_dump(exclude={"clips"}),
         )
     return project
 
@@ -89,7 +142,156 @@ def create_project(data: ProjectIn) -> Project:
 @app.get("/api/projects/{project_id}")
 def get_project(project_id: str) -> Project:
     with db.connect() as conn:
-        row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+        return load_project(conn, project_id)
+
+
+@app.delete("/api/projects/{project_id}", status_code=204)
+def delete_project(project_id: str):
+    with db.connect() as conn:
+        load_project(conn, project_id)
+        conn.execute("DELETE FROM projects WHERE id = ?", (project_id,))
+    shutil.rmtree(project_dir(project_id), ignore_errors=True)
+
+
+# ---------- F2: upload clipuri ----------
+
+
+@app.post("/api/projects/{project_id}/clips", status_code=201)
+def upload_clip(project_id: str, file: UploadFile) -> Clip:
+    started = time.time()
+    with db.connect() as conn:
+        load_project(conn, project_id)
+        count = conn.execute("SELECT COUNT(*) FROM clips WHERE project_id = ?", (project_id,)).fetchone()[0]
+    if count >= MAX_CLIPS:
+        raise HTTPException(409, f"Proiectul are deja {MAX_CLIPS} clipuri.")
+
+    name = Path(file.filename or "clip").name
+    ext = Path(name).suffix.lower()
+    if ext not in CLIP_EXTENSIONS:
+        raise HTTPException(415, "Doar fișiere MP4 sau MOV.")
+
+    clip_id = secrets.token_hex(6)
+    raw = project_dir(project_id) / "raw" / f"{clip_id}{ext}"
+    raw.parent.mkdir(parents=True, exist_ok=True)
+
+    size = 0
+    with raw.open("wb") as out:
+        while chunk := file.file.read(1024 * 1024):
+            size += len(chunk)
+            if size > MAX_CLIP_BYTES:
+                out.close()
+                raw.unlink(missing_ok=True)
+                raise HTTPException(413, f"Clipul are peste {MAX_CLIP_BYTES // 1024 // 1024} MB.")
+            out.write(chunk)
+
+    try:
+        info = media.probe(raw)
+    except media.InvalidVideo:
+        raw.unlink(missing_ok=True)
+        raise HTTPException(422, "Fișierul nu e un video valid.")
+    if info["duration"] > MAX_CLIP_SECONDS + 1:
+        raw.unlink(missing_ok=True)
+        raise HTTPException(422, f"Clipul are {info['duration']:.0f} s; maximul e {MAX_CLIP_SECONDS} s.")
+
+    media.thumbnail(raw, project_dir(project_id) / "thumbs" / f"{clip_id}.jpg", at=min(1.0, info["duration"] / 3))
+
+    row = {"id": clip_id, "project_id": project_id, "name": name, "file": raw.name, "size": size, "created_at": now(), **info}
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO clips (id, project_id, name, file, size, duration, width, height, fps, codec, has_audio, created_at) "
+            "VALUES (:id, :project_id, :name, :file, :size, :duration, :width, :height, :fps, :codec, :has_audio, :created_at)",
+            row,
+        )
+        conn.execute("UPDATE projects SET status = 'uploaded', updated_at = ? WHERE id = ?", (now(), project_id))
+    clip = clip_from_row(row)
+    print(f"clip {project_id}/{clip_id}: {size / 1e6:.1f} MB, {info['duration']} s, {time.time() - started:.1f} s pe server", flush=True)
+    return clip
+
+
+def find_clip(conn, project_id: str, clip_id: str):
+    row = conn.execute("SELECT * FROM clips WHERE id = ? AND project_id = ?", (clip_id, project_id)).fetchone()
     if row is None:
-        raise HTTPException(404, "Proiectul nu există.")
-    return Project(**dict(row))
+        raise HTTPException(404, "Clipul nu există.")
+    return row
+
+
+@app.get("/api/projects/{project_id}/clips/{clip_id}/thumb")
+def clip_thumb(project_id: str, clip_id: str):
+    with db.connect() as conn:
+        find_clip(conn, project_id, clip_id)
+    path = project_dir(project_id) / "thumbs" / f"{clip_id}.jpg"
+    if not path.exists():
+        raise HTTPException(404, "Clipul nu are thumbnail.")
+    return FileResponse(path, media_type="image/jpeg")
+
+
+@app.delete("/api/projects/{project_id}/clips/{clip_id}", status_code=204)
+def delete_clip(project_id: str, clip_id: str):
+    with db.connect() as conn:
+        row = find_clip(conn, project_id, clip_id)
+        conn.execute("DELETE FROM clips WHERE id = ?", (clip_id,))
+    (project_dir(project_id) / "raw" / row["file"]).unlink(missing_ok=True)
+    (project_dir(project_id) / "thumbs" / f"{clip_id}.jpg").unlink(missing_ok=True)
+
+
+# ---------- Diagnostic: tot ce trebuie știut despre server, fără secrete ----------
+
+
+def memory_mb() -> dict:
+    try:
+        info = dict(line.split(":", 1) for line in Path("/proc/meminfo").read_text().splitlines())
+        kb = lambda k: int(info[k].split()[0])  # noqa: E731
+        return {"total": kb("MemTotal") // 1024, "available": kb("MemAvailable") // 1024}
+    except (OSError, KeyError):
+        return {}  # nu e Linux (ex. local, pe Mac)
+
+
+@app.get("/api/diagnostics")
+def diagnostics():
+    path = data_dir()
+    disk = shutil.disk_usage(path if path.exists() else ".")
+    with db.connect() as conn:
+        totals = conn.execute(
+            "SELECT (SELECT COUNT(*) FROM projects) AS projects, COUNT(*) AS clips, "
+            "COALESCE(SUM(size), 0) AS bytes, COALESCE(SUM(duration), 0) AS seconds FROM clips"
+        ).fetchone()
+        recent = conn.execute(
+            "SELECT p.id, p.name, p.status, p.created_at, COUNT(c.id) AS clips, COALESCE(SUM(c.duration), 0) AS seconds, "
+            "COALESCE(SUM(c.size), 0) AS bytes FROM projects p LEFT JOIN clips c ON c.project_id = p.id "
+            "GROUP BY p.id ORDER BY p.created_at DESC LIMIT 10"
+        ).fetchall()
+    return {
+        "version": VERSION,
+        "uptime_s": round(time.time() - STARTED),
+        "server": {
+            "python": platform.python_version(),
+            "os": platform.platform(terse=True),
+            "cpus": os.cpu_count(),
+            "load": [round(x, 2) for x in os.getloadavg()],
+            "memory_mb": memory_mb(),
+            "disk_gb": {"total": round(disk.total / 1e9, 1), "free": round(disk.free / 1e9, 1)},
+        },
+        "tools": {"ffmpeg": media.tool_version("ffmpeg"), "ffprobe": media.tool_version("ffprobe")},
+        "storage": {
+            "data_dir": str(path.resolve()),
+            "data_dir_writable": os.access(path, os.W_OK),
+            "db_mb": round(db.db_path().stat().st_size / 1e6, 2) if db.db_path().exists() else 0,
+        },
+        "totals": {
+            "projects": totals["projects"],
+            "clips": totals["clips"],
+            "clips_gb": round(totals["bytes"] / 1e9, 2),
+            "clips_minutes": round(totals["seconds"] / 60, 1),
+        },
+        "limits": {"max_clips": MAX_CLIPS, "max_clip_seconds": MAX_CLIP_SECONDS, "max_clip_mb": MAX_CLIP_BYTES // 1024 // 1024, "extensions": sorted(CLIP_EXTENSIONS)},
+        # doar dacă sunt setate, niciodată valorile
+        "config": {
+            "gemini_key": bool(os.getenv("GEMINI_API_KEY")),
+            "gemini_model": os.getenv("GEMINI_MODEL", ""),
+            "elevenlabs_key": bool(os.getenv("ELEVENLABS_API_KEY")),
+            "tts_provider": os.getenv("TTS_PROVIDER", ""),
+            "whisper_model": os.getenv("WHISPER_MODEL", ""),
+            "frontend_origins": os.getenv("FRONTEND_ORIGINS", ""),
+        },
+        "recent_projects": [dict(r) for r in recent],
+    }

@@ -29,5 +29,7 @@ projects/
 *.mp4
 *.mov
 *.wav
+# clipul de 2 s folosit de testele de pe /diagnostic/
+!frontend/public/diag-test.mp4
 
 .DS_Store

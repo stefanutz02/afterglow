@@ -8,17 +8,18 @@ Uneltele de clipuri existente aleg momentele după ce se *vorbește*. La un conc
 
 Făcut de [Era Innovations](https://erainnovations.ro) la Hackstage.ai 2026.
 
-**Versiunea curentă: 0.3.0** · istoricul complet în `CHANGELOG.md`.
+**Versiunea curentă: 0.4.0** · istoricul complet în `CHANGELOG.md`.
 
-## Screenshot-uri (v0.3.0)
+## Screenshot-uri (v0.4.0)
 
 | Prima pagină | Eveniment + upload |
 |---|---|
-| ![Prima pagină](screenshots/v0.3.0/00-landing.png) | ![Eveniment](screenshots/v0.3.0/01-eveniment.png) |
+| ![Prima pagină](screenshots/v0.4.0/00-landing.png) | ![Eveniment](screenshots/v0.4.0/01-eveniment.png) |
 | **Procesare live** | **Rezultat** |
-| ![Procesare](screenshots/v0.3.0/02-procesare.png) | ![Rezultat](screenshots/v0.3.0/03-rezultat.png) |
+| ![Procesare](screenshots/v0.4.0/02-procesare.png) | ![Rezultat](screenshots/v0.4.0/03-rezultat.png) |
 | **Kit de postare** | **Pe telefon** |
-| ![Kit](screenshots/v0.3.0/04-kit.png) | ![Mobil](screenshots/v0.3.0/05-mobil-rezultat.png) |
+| ![Kit](screenshots/v0.4.0/04-kit.png) | ![Mobil](screenshots/v0.4.0/05-mobil-rezultat.png) |
+| ![Diagnostic](screenshots/v0.4.0/06-diagnostic.png) | |
 
 ## Structura
 
@@ -44,6 +45,7 @@ Link-uri utile pentru demo:
 
 - `/eveniment/#demo` încarcă direct clipurile demo.
 - `?lang=en` la orice pagină deschide varianta în engleză.
+- `/diagnostic/` (link în footer) testează API-ul funcție cu funcție și arată starea serverului.
 
 ### Publicare pe DirectAdmin
 
@@ -73,7 +75,12 @@ Pentru frontend-ul local legat de API-ul local: `NEXT_PUBLIC_API_URL=http://loca
 |---|---|
 | `GET /api/health` | starea serverului: versiune, FFmpeg, `DATA_DIR` |
 | `POST /api/projects` | creează evenimentul (F1): `name` (obligatoriu), `artist`, `date`, `city`, `tickets`, `language` (`ro`/`en`/`both`), `tone` (`energic`/`elegant`/`amuzant`) |
-| `GET /api/projects/{id}` | evenimentul salvat |
+| `GET /api/projects/{id}` | evenimentul salvat, cu clipurile lui |
+| `DELETE /api/projects/{id}` | șterge proiectul și fișierele lui |
+| `POST /api/projects/{id}/clips` | urcă un clip (F2, multipart `file`): MP4/MOV, max 60 s, 500 MB, 10 pe proiect |
+| `GET /api/projects/{id}/clips/{clip}/thumb` | thumbnail-ul făcut de server |
+| `DELETE /api/projects/{id}/clips/{clip}` | șterge un clip |
+| `GET /api/diagnostics` | server, unelte, totaluri, limite, ce chei sunt setate (fără valori) |
 
 Baza de date e SQLite, un singur fișier: `DATA_DIR/afterglow.db` (pe server `/srv/afterglow/data/afterglow.db`), creat automat la pornire.
 

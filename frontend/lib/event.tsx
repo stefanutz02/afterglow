@@ -18,6 +18,9 @@ export type Clip = {
   duration: number;
   thumb: string; // object URL sau imagine demo
   file?: File; // lipsește la clipurile demo
+  progress?: number; // 0–1 cât timp se urcă
+  serverId?: string; // setat după ce serverul l-a primit
+  error?: string;
 };
 
 const EMPTY: EventForm = { name: "", artist: "", date: "", city: "", tickets: "", language: 0, tone: 0 };

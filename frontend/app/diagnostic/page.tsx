@@ -1,0 +1,383 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import { motion } from "motion/react";
+import { useLang, Rich } from "@/lib/i18n";
+import {
+  API_URL, ApiError, createProject, deleteClip, deleteProject, fileUrl, getDiagnostics, getHealth, getProject, uploadClip,
+  type Diagnostics, type ProjectInput, type ServerClip,
+} from "@/lib/api";
+import { Stagger, Item } from "@/components/Stagger";
+
+const TESTS = ["health", "f1create", "f1get", "f1invalid", "f1missing", "f2txt", "f2corrupt", "f2upload", "f2thumb", "f2delete", "cleanup"] as const;
+type TestId = (typeof TESTS)[number];
+type TestState = { status: "pending" | "running" | "ok" | "fail"; ms?: number; detail?: string };
+
+const TEST_PROJECT: ProjectInput = { name: "Test diagnostic", artist: "", date: "", city: "", tickets: "", language: "ro", tone: "energic" };
+
+const mb = (bytes: number) => `${(bytes / 1e6).toFixed(bytes < 1e7 ? 2 : 0)} MB`;
+const since = (s: number) => (s < 3600 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`);
+
+/** Trece doar dacă API-ul respinge cererea cu codul așteptat. */
+async function expectStatus(p: Promise<unknown>, code: number) {
+  try {
+    await p;
+  } catch (e) {
+    if (e instanceof ApiError && e.status === code) return `${code} · ${e.detail}`;
+    throw e;
+  }
+  throw new Error(`acceptat, trebuia ${code}`);
+}
+
+export default function DiagnosticPage() {
+  const { t } = useLang();
+  const [health, setHealth] = useState<{ ms: number; data: Record<string, unknown> } | null>(null);
+  const [diag, setDiag] = useState<Diagnostics | null>(null);
+  const [offline, setOffline] = useState(false);
+  const [tests, setTests] = useState<Record<TestId, TestState>>(() => Object.fromEntries(TESTS.map((id) => [id, { status: "pending" }])) as Record<TestId, TestState>);
+  const [running, setRunning] = useState(false);
+
+  async function load() {
+    const start = performance.now();
+    try {
+      const data = await getHealth();
+      setHealth({ ms: Math.round(performance.now() - start), data });
+      setDiag(await getDiagnostics());
+      setOffline(false);
+    } catch {
+      setOffline(true);
+    }
+  }
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  async function runAll() {
+    setRunning(true);
+    setTests(Object.fromEntries(TESTS.map((id) => [id, { status: "pending" }])) as Record<TestId, TestState>);
+    const ctx: { id?: string; clip?: ServerClip } = {};
+    const need = <T,>(v: T | undefined): T => {
+      if (v === undefined) throw new Error("depinde de un test anterior care a eșuat");
+      return v;
+    };
+
+    const steps: Record<TestId, () => Promise<string>> = {
+      health: async () => {
+        const h = await getHealth();
+        if (!h.ok) throw new Error("ok = false");
+        return `v${h.version}`;
+      },
+      f1create: async () => {
+        const p = await createProject(TEST_PROJECT);
+        ctx.id = p.id;
+        return `id ${p.id}`;
+      },
+      f1get: async () => {
+        const p = await getProject(need(ctx.id));
+        if (p.name !== TEST_PROJECT.name) throw new Error(`nume diferit: ${p.name}`);
+        return `${p.name} · ${p.status}`;
+      },
+      f1invalid: () => expectStatus(createProject({ ...TEST_PROJECT, name: "   " }), 422),
+      f1missing: () => expectStatus(getProject("nu-exista"), 404),
+      f2txt: () => expectStatus(uploadClip(need(ctx.id), new File(["salut"], "test.txt"), () => {}), 415),
+      f2corrupt: () => expectStatus(uploadClip(need(ctx.id), new File([crypto.getRandomValues(new Uint8Array(20000))], "stricat.mp4"), () => {}), 422),
+      f2upload: async () => {
+        const blob = await (await fetch("/diag-test.mp4")).blob();
+        const c = await uploadClip(need(ctx.id), new File([blob], "diag-test.mp4", { type: "video/mp4" }), () => {});
+        ctx.clip = c;
+        return `${c.width}×${c.height} · ${c.duration} s · ${c.fps} fps · ${c.codec} · ${c.has_audio ? "audio" : "fără audio"}`;
+      },
+      f2thumb: async () => {
+        const res = await fetch(fileUrl(need(ctx.clip).thumb_url));
+        if (!res.ok || !res.headers.get("content-type")?.startsWith("image/")) throw new Error(`HTTP ${res.status}`);
+        return `${((await res.blob()).size / 1024).toFixed(1)} KB jpeg`;
+      },
+      f2delete: async () => {
+        await deleteClip(need(ctx.id), need(ctx.clip).id);
+        const left = (await getProject(need(ctx.id))).clips.length;
+        if (left !== 0) throw new Error(`${left} clipuri rămase`);
+        return "0 clipuri rămase";
+      },
+      cleanup: async () => {
+        await deleteProject(need(ctx.id));
+        return await expectStatus(getProject(need(ctx.id)), 404);
+      },
+    };
+
+    for (const id of TESTS) {
+      setTests((all) => ({ ...all, [id]: { status: "running" } }));
+      const start = performance.now();
+      try {
+        const detail = await steps[id]();
+        setTests((all) => ({ ...all, [id]: { status: "ok", ms: Math.round(performance.now() - start), detail } }));
+      } catch (e) {
+        const detail = e instanceof ApiError ? (e.status ? `${e.status} · ${e.detail}` : "fără răspuns (rețea / CORS)") : String((e as Error).message);
+        setTests((all) => ({ ...all, [id]: { status: "fail", ms: Math.round(performance.now() - start), detail } }));
+      }
+    }
+    setRunning(false);
+    load();
+  }
+
+  const passed = TESTS.filter((id) => tests[id].status === "ok").length;
+  const failed = TESTS.filter((id) => tests[id].status === "fail").length;
+  const origin = typeof window === "undefined" ? "" : location.origin;
+  const corsOk = diag ? String(diag.config.frontend_origins).split(",").map((o) => o.trim()).includes(origin) : null;
+
+  return (
+    <div className="pt-12 pb-6 sm:pt-16">
+      <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+        <div>
+          <p className="kicker">{t.diag.kicker}</p>
+          <h1 className="display mt-4 text-[clamp(2.2rem,4.4vw,3.6rem)]">
+            <Rich text={t.diag.title} />
+          </h1>
+          <p className="mt-4 max-w-2xl text-muted">{t.diag.lead}</p>
+        </div>
+        <div className="flex gap-3">
+          <button onClick={load} className="btn btn-ghost">
+            ↻ {t.diag.refresh}
+          </button>
+          <button onClick={runAll} disabled={running} className="btn btn-primary">
+            {running ? t.diag.running : t.diag.runAll}
+          </button>
+        </div>
+      </div>
+
+      {offline && (
+        <p className="mt-8 rounded-[16px] border border-coral/50 bg-coral/10 px-5 py-4 text-coral" role="alert">
+          {t.diag.offline}
+        </p>
+      )}
+
+      <Stagger className="mt-10 grid gap-6 lg:grid-cols-3">
+        <Item className="glass rounded-[28px] p-6 sm:p-8">
+          <Title text={t.diag.connection} state={offline ? false : health ? true : null} />
+          <dl className="mt-4">
+            <Row k={t.diag.apiUrl} v={API_URL.replace("https://", "")} />
+            <Row k={t.diag.origin} v={origin.replace(/^https?:\/\//, "")} />
+            <Row k={t.diag.latency} v={health ? `${health.ms} ms` : "–"} good={health ? health.ms < 400 : undefined} />
+            <Row k={t.diag.version} v={health ? `v${health.data.version}` : "–"} />
+            <Row k={t.diag.frontend} v={`v${process.env.NEXT_PUBLIC_VERSION}`} good={health ? health.data.version === process.env.NEXT_PUBLIC_VERSION : undefined} />
+            <Row k={t.diag.uptime} v={diag ? since(diag.uptime_s) : "–"} />
+            <Row k={t.diag.cors} v={corsOk === null ? "–" : corsOk ? t.diag.yes : t.diag.no} good={corsOk ?? undefined} />
+          </dl>
+        </Item>
+
+        <Item className="glass rounded-[28px] p-6 sm:p-8">
+          <Title text={t.diag.server} />
+          <dl className="mt-4">
+            <Row k={t.diag.cpus} v={diag?.server.cpus ?? "–"} />
+            <Row k={t.diag.load} v={diag ? diag.server.load.join(" / ") : "–"} good={diag ? diag.server.load[0] < diag.server.cpus : undefined} />
+            <Row
+              k={t.diag.memory}
+              v={diag?.server.memory_mb.total ? `${(diag.server.memory_mb.available! / 1024).toFixed(1)} / ${(diag.server.memory_mb.total / 1024).toFixed(1)} GB` : "–"}
+              good={diag?.server.memory_mb.total ? diag.server.memory_mb.available! > 1024 : undefined}
+            />
+            <Row k={t.diag.disk} v={diag ? `${diag.server.disk_gb.free} / ${diag.server.disk_gb.total} GB` : "–"} good={diag ? diag.server.disk_gb.free > 5 : undefined} />
+            <Row k={t.diag.python} v={diag?.server.python ?? "–"} />
+            <Row k={t.diag.os} v={diag?.server.os ?? "–"} />
+            <Row k={t.diag.ffmpeg} v={diag?.tools.ffmpeg.replace("ffmpeg version ", "").split(" ")[0] || t.diag.no} good={diag ? !!diag.tools.ffmpeg && !!diag.tools.ffprobe : undefined} />
+          </dl>
+        </Item>
+
+        <Item className="glass rounded-[28px] p-6 sm:p-8">
+          <Title text={t.diag.data} />
+          <dl className="mt-4">
+            <Row k={t.diag.projects} v={diag?.totals.projects ?? "–"} />
+            <Row k={t.diag.clips} v={diag?.totals.clips ?? "–"} />
+            <Row k={t.diag.footage} v={diag ? `${diag.totals.clips_minutes} min · ${diag.totals.clips_gb} GB` : "–"} />
+            <Row k={t.diag.dbSize} v={diag ? `${diag.storage.db_mb} MB` : "–"} />
+            <Row k={t.diag.writable} v={diag ? (diag.storage.data_dir_writable ? t.diag.yes : t.diag.no) : "–"} good={diag?.storage.data_dir_writable} />
+            <Row k={t.diag.limits} v={diag ? `${diag.limits.max_clips} × ${diag.limits.max_clip_seconds} s · ${diag.limits.max_clip_mb} MB` : "–"} />
+          </dl>
+          <p className="kicker mt-6">{t.diag.config}</p>
+          <dl className="mt-2">
+            <Row k={t.diag.geminiKey} v={diag ? (diag.config.gemini_key ? t.diag.yes : t.diag.no) : "–"} good={diag ? !!diag.config.gemini_key : undefined} />
+            <Row k={t.diag.geminiModel} v={diag ? String(diag.config.gemini_model || t.diag.unset) : "–"} />
+            <Row k={t.diag.elevenKey} v={diag ? (diag.config.elevenlabs_key ? t.diag.yes : t.diag.no) : "–"} good={diag ? !!diag.config.elevenlabs_key : undefined} />
+            <Row k={t.diag.tts} v={diag ? String(diag.config.tts_provider || t.diag.unset) : "–"} />
+            <Row k={t.diag.whisper} v={diag ? String(diag.config.whisper_model || t.diag.unset) : "–"} />
+          </dl>
+        </Item>
+      </Stagger>
+
+      <section className="glass mt-6 rounded-[28px] p-6 sm:p-9">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="font-[family-name:var(--font-display)] text-xl font-semibold">{t.diag.tests}</h2>
+          <p className="num text-sm text-muted">
+            {passed} {t.diag.ok} · {failed} {t.diag.fail} · {TESTS.length} · {t.diag.testsHint}
+          </p>
+        </div>
+        <ol className="mt-4">
+          {TESTS.map((id) => {
+            const s = tests[id];
+            return (
+              <li key={id} className="grid grid-cols-[1.75rem_1fr_auto] items-start gap-3 border-t border-line py-3 sm:grid-cols-[1.75rem_minmax(0,22rem)_1fr_auto]">
+                <StatusDot status={s.status} />
+                <span>{t.diag.t[id]}</span>
+                <span className={`num col-span-2 col-start-2 text-[0.8rem] break-all sm:col-span-1 sm:col-start-3 ${s.status === "fail" ? "text-coral" : "text-muted"}`}>{s.detail}</span>
+                <span className="num row-start-1 text-right text-[0.8rem] text-muted sm:col-start-4">{s.ms !== undefined ? `${s.ms} ms` : ""}</span>
+              </li>
+            );
+          })}
+        </ol>
+      </section>
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <ManualUpload onDone={load} />
+
+        <section className="glass rounded-[28px] p-6 sm:p-9">
+          <h2 className="font-[family-name:var(--font-display)] text-xl font-semibold">{t.diag.recent}</h2>
+          {diag && diag.recent_projects.length === 0 && <p className="mt-4 text-muted">{t.diag.empty}</p>}
+          <ul className="mt-4">
+            {diag?.recent_projects.map((p) => (
+              <li key={p.id} className="flex items-center justify-between gap-4 border-t border-line py-3">
+                <div className="min-w-0">
+                  <p className="truncate">{p.name}</p>
+                  <p className="num mt-0.5 text-[0.78rem] text-muted">
+                    {p.id} · {p.status} · {p.clips} {t.diag.clips.toLowerCase()} · {Math.round(p.seconds)} s · {mb(p.bytes)} · {p.created_at.slice(0, 16).replace("T", " ")}
+                  </p>
+                </div>
+                <Link href={`/rezultat/?id=${p.id}`} className="shrink-0 text-sm text-amber underline decoration-amber/40 underline-offset-4">
+                  {t.diag.open}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+/** Upload de mână: arată exact ce a citit serverul din clip și cât a durat. */
+function ManualUpload({ onDone }: { onDone: () => void }) {
+  const { t } = useLang();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [projectId, setProjectId] = useState<string | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [error, setError] = useState("");
+  const [results, setResults] = useState<{ clip: ServerClip; ms: number; mbps: number }[]>([]);
+
+  async function upload(file: File) {
+    setError("");
+    setProgress(0);
+    try {
+      let id = projectId;
+      if (!id) {
+        id = (await createProject({ ...TEST_PROJECT, name: "Diagnostic manual" })).id;
+        setProjectId(id);
+      }
+      const start = performance.now();
+      const clip = await uploadClip(id, file, setProgress);
+      const ms = performance.now() - start;
+      setResults((r) => [{ clip, ms, mbps: file.size / 1e6 / (ms / 1000) }, ...r]);
+      onDone();
+    } catch (e) {
+      setError(e instanceof ApiError ? (e.status ? `${e.status} · ${e.detail}` : t.diag.offline) : String(e));
+    }
+    setProgress(null);
+  }
+
+  async function cleanup() {
+    if (projectId) await deleteProject(projectId).catch(() => {});
+    setProjectId(null);
+    setResults([]);
+    onDone();
+  }
+
+  return (
+    <section className="glass rounded-[28px] p-6 sm:p-9">
+      <h2 className="font-[family-name:var(--font-display)] text-xl font-semibold">{t.diag.manual}</h2>
+      <p className="mt-2 text-muted">{t.diag.manualHint}</p>
+      <div className="mt-5 flex flex-wrap gap-3">
+        <button onClick={() => inputRef.current?.click()} disabled={progress !== null} className="btn btn-ghost">
+          ↑ {t.diag.choose}
+        </button>
+        {projectId && (
+          <button onClick={cleanup} className="btn btn-ghost text-coral">
+            {t.diag.deleteTest}
+          </button>
+        )}
+        <input
+          ref={inputRef}
+          type="file"
+          accept="video/mp4,video/quicktime,.mp4,.mov"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) upload(f);
+            e.target.value = "";
+          }}
+        />
+      </div>
+
+      {progress !== null && (
+        <div className="mt-5 h-[4px] overflow-hidden rounded-full bg-white/10">
+          <div className="h-full origin-left bg-gradient-to-r from-amber to-coral transition-transform duration-200" style={{ transform: `scaleX(${progress})` }} />
+        </div>
+      )}
+      {error && (
+        <p className="num mt-4 text-sm text-coral" role="alert">
+          {error}
+        </p>
+      )}
+
+      <ul className="mt-5 space-y-4">
+        {results.map(({ clip, ms, mbps }) => (
+          <motion.li key={clip.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="inset-tint grid grid-cols-[6rem_1fr] gap-4 rounded-[18px] p-3">
+            <img src={fileUrl(clip.thumb_url)} alt="" className="aspect-square w-24 rounded-[12px] object-cover" />
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-[0.85rem]">
+              <dt className="col-span-2 truncate font-medium">{clip.name}</dt>
+              <Mini k={t.diag.resolution} v={`${clip.width}×${clip.height}`} />
+              <Mini k={t.diag.orientation} v={clip.orientation} />
+              <Mini k={t.diag.duration} v={`${clip.duration} s`} />
+              <Mini k={t.diag.fps} v={clip.fps} />
+              <Mini k={t.diag.codec} v={clip.codec} />
+              <Mini k={t.diag.audio} v={clip.has_audio ? t.diag.yes : t.diag.no} />
+              <Mini k={t.diag.size} v={mb(clip.size)} />
+              <Mini k={t.diag.speed} v={`${mbps.toFixed(1)} MB/s`} />
+              <Mini k={t.diag.serverTime} v={`${(ms / 1000).toFixed(1)} s`} />
+            </dl>
+          </motion.li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function Title({ text, state }: { text: string; state?: boolean | null }) {
+  return (
+    <h2 className="flex items-center gap-3 font-[family-name:var(--font-display)] text-xl font-semibold">
+      {state !== undefined && <span className={`h-2.5 w-2.5 rounded-full ${state === null ? "bg-white/20" : state ? "bg-ok shadow-[0_0_12px_#5bd69a]" : "bg-coral shadow-[0_0_12px_#ff5a36]"}`} />}
+      {text}
+    </h2>
+  );
+}
+
+function Row({ k, v, good }: { k: string; v: React.ReactNode; good?: boolean }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4 border-t border-line py-2.5 text-[0.92rem]">
+      <dt className="text-muted">{k}</dt>
+      <dd className={`num truncate text-right ${good === false ? "text-coral" : good ? "text-ok" : ""}`}>{v}</dd>
+    </div>
+  );
+}
+
+function Mini({ k, v }: { k: string; v: React.ReactNode }) {
+  return (
+    <div className="flex justify-between gap-2">
+      <dt className="text-muted">{k}</dt>
+      <dd className="num">{v}</dd>
+    </div>
+  );
+}
+
+function StatusDot({ status }: { status: TestState["status"] }) {
+  if (status === "running") return <span className="spin mt-0.5 h-5 w-5 rounded-full border-2 border-white/10 border-t-amber" />;
+  const style = { pending: "border-white/15 text-muted", ok: "border-ok/40 bg-ok/10 text-ok", fail: "border-coral/50 bg-coral/10 text-coral" }[status];
+  return <span className={`mt-0.5 grid h-5 w-5 place-items-center rounded-full border text-[0.65rem] ${style}`}>{status === "ok" ? "✓" : status === "fail" ? "✕" : ""}</span>;
+}

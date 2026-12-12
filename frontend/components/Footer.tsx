@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useLang } from "@/lib/i18n";
 
 export function Footer() {
@@ -13,8 +14,11 @@ export function Footer() {
         </a>{" "}
         {t.footer.at}
       </p>
-      <p className="flex items-center gap-4 font-mono text-xs">
+      <p className="flex flex-wrap items-center gap-4 font-mono text-xs">
         <span>{t.footer.credits}</span>
+        <Link href="/diagnostic/" className="underline decoration-white/20 underline-offset-4 transition-colors hover:text-ink">
+          {t.footer.diagnostics}
+        </Link>
         <span className="text-muted/70">v{process.env.NEXT_PUBLIC_VERSION}</span>
       </p>
     </footer>

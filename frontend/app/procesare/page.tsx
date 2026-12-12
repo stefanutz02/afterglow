@@ -31,7 +31,7 @@ export default function ProcessingPage() {
   const curveP = Math.min(1, Math.max(0, (p - 0.3) / 0.4));
   const found = moments.filter((m) => m.t / DURATION <= curveP).sort((a, b) => a.t - b.t);
   const remaining = Math.ceil((1 - p) * REAL_SECONDS);
-  const clipCount = clips.length || 6;
+  const clipCount = project?.clips.length || clips.length || 6;
 
   const details = [
     `${clipCount} · 720p · 30 fps`,

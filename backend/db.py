@@ -17,6 +17,7 @@ def connect():
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")  # ștergerea unui proiect îi șterge și clipurile
     try:
         with conn:
             yield conn
@@ -43,3 +44,22 @@ def init() -> None:
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS clips (
+                id         TEXT PRIMARY KEY,
+                project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+                name       TEXT NOT NULL,
+                file       TEXT NOT NULL,
+                size       INTEGER NOT NULL,
+                duration   REAL NOT NULL,
+                width      INTEGER NOT NULL,
+                height     INTEGER NOT NULL,
+                fps        REAL NOT NULL,
+                codec      TEXT NOT NULL,
+                has_audio  INTEGER NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS clips_project ON clips(project_id)")

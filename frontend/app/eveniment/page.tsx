@@ -8,7 +8,7 @@ import { useEvent, type Clip, type EventForm } from "@/lib/event";
 import { clips as demoClips, fmt } from "@/lib/demo";
 import { Segmented } from "@/components/Segmented";
 import { Stagger, Item } from "@/components/Stagger";
-import { createProject, LANGUAGES, TONES } from "@/lib/api";
+import { ApiError, createProject, deleteClip, LANGUAGES, MAX_CLIP_MB, TONES, uploadClip } from "@/lib/api";
 import { rememberProject } from "@/lib/useProject";
 
 const MAX_CLIPS = 10;
@@ -39,7 +39,7 @@ function readClip(file: File): Promise<Clip> {
 }
 
 export default function EventPage() {
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const { form, setForm, clips, setClips } = useEvent();
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -49,6 +49,8 @@ export default function EventPage() {
   const [submitError, setSubmitError] = useState("");
   const [nameMissing, setNameMissing] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
+  // proiectul creat la primul click; o reîncercare după un upload picat îl refolosește
+  const [projectId, setProjectId] = useState<string | null>(null);
 
   const set = <K extends keyof EventForm>(k: K, v: EventForm[K]) => setForm({ ...form, [k]: v });
 
@@ -58,6 +60,10 @@ export default function EventPage() {
     const ok = Array.from(files).filter((f) => {
       if (!/\.(mp4|mov)$/i.test(f.name)) {
         errs.push(t.event.badType(f.name));
+        return false;
+      }
+      if (f.size > MAX_CLIP_MB * 1024 * 1024) {
+        errs.push(t.event.tooBig(f.name, MAX_CLIP_MB));
         return false;
       }
       return true;
@@ -84,7 +90,24 @@ export default function EventPage() {
     if (location.hash === "#demo" && clips.length === 0) loadDemo();
   }, []);
 
-  // F1: proiectul se salvează în baza de date de pe server, apoi mergem la procesare cu id-ul lui
+  const updateClip = (id: string, patch: Partial<Clip>) => setClips((all) => all.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+
+  // Mesajele serverului sunt în română; în engleză le traducem după codul HTTP.
+  function uploadMessage(e: unknown, name: string) {
+    if (!(e instanceof ApiError) || e.status === 0) return t.event.saveError;
+    if (lang === "ro" && e.detail) return e.detail;
+    if (e.status === 413) return t.event.tooBig(name, MAX_CLIP_MB);
+    if (e.status === 415) return t.event.badType(name);
+    if (e.status === 409) return t.event.full;
+    return t.event.invalidVideo(name);
+  }
+
+  async function removeClip(c: Clip) {
+    setClips((all) => all.filter((x) => x.id !== c.id));
+    if (projectId && c.serverId) await deleteClip(projectId, c.serverId).catch(() => {});
+  }
+
+  // F1 + F2: proiectul se salvează pe server, clipurile se urcă pe rând, apoi mergem la procesare
   async function submit() {
     if (!form.name.trim()) {
       setNameMissing(true);
@@ -93,22 +116,43 @@ export default function EventPage() {
     }
     setSaving(true);
     setSubmitError("");
-    try {
-      const project = await createProject({
-        name: form.name,
-        artist: form.artist,
-        date: form.date,
-        city: form.city,
-        tickets: form.tickets,
-        language: LANGUAGES[form.language],
-        tone: TONES[form.tone],
-      });
-      rememberProject(project.id);
-      router.push(`/procesare/?id=${project.id}`);
-    } catch {
-      setSubmitError(t.event.saveError);
-      setSaving(false);
+
+    let id = projectId;
+    if (!id) {
+      try {
+        const project = await createProject({
+          name: form.name,
+          artist: form.artist,
+          date: form.date,
+          city: form.city,
+          tickets: form.tickets,
+          language: LANGUAGES[form.language],
+          tone: TONES[form.tone],
+        });
+        id = project.id;
+        setProjectId(id);
+        rememberProject(id);
+      } catch {
+        setSubmitError(t.event.saveError);
+        setSaving(false);
+        return;
+      }
     }
+
+    for (const c of clips) {
+      if (!c.file || c.serverId) continue; // clipurile demo nu au fișier; cele urcate deja nu se mai trimit
+      updateClip(c.id, { progress: 0, error: undefined });
+      try {
+        const server = await uploadClip(id, c.file, (p) => updateClip(c.id, { progress: p }));
+        updateClip(c.id, { serverId: server.id, progress: undefined });
+      } catch (e) {
+        updateClip(c.id, { error: uploadMessage(e, c.name), progress: undefined });
+        setSubmitError(t.event.uploadStopped);
+        setSaving(false);
+        return;
+      }
+    }
+    router.push(`/procesare/?id=${id}`);
   }
 
   const total = clips.reduce((s, c) => s + c.duration, 0);
@@ -197,20 +241,29 @@ export default function EventPage() {
                     animate={{ opacity: 1, scale: 1 }}
                     exit={{ opacity: 0, scale: 0.9 }}
                     transition={{ type: "spring", bounce: 0, visualDuration: 0.35 }}
-                    className="zoom group relative aspect-[16/10] overflow-hidden rounded-[18px] border border-white/10"
+                    className={`zoom group relative aspect-[16/10] overflow-hidden rounded-[18px] border ${c.error ? "border-coral/80" : "border-white/10"}`}
+                    title={c.error}
                   >
                     <img src={c.thumb} alt="" className="absolute inset-0 h-full w-full object-cover" />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/5 to-transparent" />
                     <button
-                      onClick={() => setClips((all) => all.filter((x) => x.id !== c.id))}
+                      onClick={() => removeClip(c)}
+                      disabled={c.progress !== undefined}
                       aria-label={`${t.event.remove}: ${c.name}`}
                       className="absolute top-3 right-3 grid h-8 w-8 place-items-center rounded-full bg-black/55 text-sm opacity-80 backdrop-blur transition hover:scale-105 hover:opacity-100"
                     >
                       ✕
                     </button>
+                    {c.progress !== undefined && (
+                      <div className="absolute inset-x-4 bottom-9 h-[3px] overflow-hidden rounded-full bg-white/20">
+                        <div className="h-full origin-left bg-gradient-to-r from-amber to-coral transition-transform duration-200" style={{ transform: `scaleX(${c.progress})` }} />
+                      </div>
+                    )}
+                    {c.serverId && <span className="absolute top-3 left-3 grid h-7 w-7 place-items-center rounded-full bg-ok/20 text-xs text-ok backdrop-blur">✓</span>}
+                    {c.error && <span className="absolute top-3 left-3 grid h-7 w-7 place-items-center rounded-full bg-coral/30 text-xs font-bold text-coral backdrop-blur">!</span>}
                     <div className="num absolute inset-x-4 bottom-3 flex justify-between text-[0.8rem]">
                       <span className="truncate pr-2">{c.name}</span>
-                      <span>{fmt(c.duration)}</span>
+                      <span>{c.progress !== undefined ? `${Math.round(c.progress * 100)}%` : fmt(c.duration)}</span>
                     </div>
                   </motion.li>
                 ))}
