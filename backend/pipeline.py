@@ -17,6 +17,7 @@ import audio
 import db
 import media
 import moments
+import reel
 import vision
 
 FPS = 30
@@ -280,7 +281,45 @@ def pick_moments(project_id: str, results: dict) -> None:
     progress.set(1, f"{len(picked['items'])}/{picked['target']}", force=True)
 
 
-STEPS = [("preprocess", preprocess), ("audio", analyze_audio), ("vision", analyze_frames), ("moments", pick_moments)]
+def render_reel(project_id: str, results: dict) -> None:
+    """F7: hype reel 9:16 de 15–20 s, tăiat pe beat, cu sunetul ancorei și „Made with AI”."""
+    progress = Progress(project_id, "reel")
+    started = time.time()
+    base = project_dir(project_id)
+    (base / "out").mkdir(parents=True, exist_ok=True)
+    with db.connect() as conn:
+        name = conn.execute("SELECT name FROM projects WHERE id = ?", (project_id,)).fetchone()[0]
+
+    p = reel.plan(results["moments"]["items"], results["audio"], results["preprocess"]["clips"])
+    title = base / "work" / "title.txt"  # fișier, nu text în filtru: numele poate avea ghilimele sau două puncte
+    title.write_text(name)
+    title_size = max(30, min(60, int(1050 / max(1, len(name)))))
+    out, poster = base / "out" / "reel.mp4", base / "out" / "reel.jpg"
+    try:
+        run_ffmpeg(reel.ffmpeg_args(p, results["preprocess"]["clips"], base, title, title_size, out), p["duration"], lambda f: progress.set(0.95 * f, f"{len(p['cuts'])}"))
+        info = media.probe(out)
+        best = max(p["cuts"], key=lambda c: c["hype"])
+        media.thumbnail(out, poster, at=best["at"] + best["duration"] / 2)
+    except (RuntimeError, subprocess.TimeoutExpired, media.InvalidVideo) as e:
+        print(f"reel {project_id}: {e}", flush=True)
+        raise StepError("Nu am putut monta hype reel-ul.") from e
+
+    results["reel"] = {
+        **p,
+        "file": "out/reel.mp4",
+        "poster": "out/reel.jpg",
+        "width": info["width"],
+        "height": info["height"],
+        "fps": info["fps"],
+        "has_audio": info["has_audio"],
+        "real_duration": info["duration"],
+        "bytes": out.stat().st_size,
+        "seconds": round(time.time() - started, 2),
+    }
+    progress.set(1, f"{len(p['cuts'])}", force=True)
+
+
+STEPS = [("preprocess", preprocess), ("audio", analyze_audio), ("vision", analyze_frames), ("moments", pick_moments), ("reel", render_reel)]
 
 
 def _run(project_id: str) -> None:

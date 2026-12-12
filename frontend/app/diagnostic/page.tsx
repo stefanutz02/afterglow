@@ -6,12 +6,12 @@ import { motion } from "motion/react";
 import { useLang, Rich } from "@/lib/i18n";
 import {
   API_URL, ApiError, createProject, deleteClip, deleteProject, fileUrl, getAnalysis, getDiagnostics, getHealth, getProject, processAndWait, projectFile,
-  startProcessing, TAG_LABELS, uploadClip, type AudioClip, type FrameVision, type Moment, type Diagnostics, type PreparedClip, type ProjectInput, type ServerClip, type Status,
+  startProcessing, TAG_LABELS, uploadClip, type AudioClip, type FrameVision, type Moment, type Reel, type Diagnostics, type PreparedClip, type ProjectInput, type ServerClip, type Status,
 } from "@/lib/api";
 import { Stagger, Item } from "@/components/Stagger";
 import { EnergyCurve } from "@/components/EnergyCurve";
 
-const TESTS = ["health", "f1create", "f1get", "f1invalid", "f1missing", "f3empty", "f2txt", "f2corrupt", "f2upload", "f2thumb", "f3run", "f3files", "f4audio", "f5vision", "f6moments", "f2delete", "cleanup"] as const;
+const TESTS = ["health", "f1create", "f1get", "f1invalid", "f1missing", "f3empty", "f2txt", "f2corrupt", "f2upload", "f2thumb", "f3run", "f3files", "f4audio", "f5vision", "f6moments", "f7reel", "f2delete", "cleanup"] as const;
 type TestId = (typeof TESTS)[number];
 type TestState = { status: "pending" | "running" | "ok" | "fail"; ms?: number; detail?: string };
 
@@ -145,6 +145,20 @@ export default function DiagnosticPage() {
         }
         const best = items.reduce((x, y) => (y.hype > x.hype ? y : x));
         return `${items.length} din ${a.moments!.candidates} candidați · cel mai bun ${best.hype} la ${best.start} s${best.drop ? " (drop)" : ""} · pe beat`;
+      },
+      // reel-ul: 720×1280, 30 fps, cu sunet, durata planificată, tăieturile pe beat-urile ancorei
+      f7reel: async () => {
+        const a = await getAnalysis(need(ctx.id));
+        const r = a.reel;
+        if (!r) throw new Error("reel-ul lipsește");
+        if (r.width !== 720 || r.height !== 1280 || r.fps !== 30 || !r.has_audio) throw new Error(`${r.width}×${r.height} · ${r.fps} fps · audio ${r.has_audio}`);
+        if (Math.abs(r.real_duration - r.duration) > 0.15) throw new Error(`durată ${r.real_duration} s, planificat ${r.duration} s`);
+        const beats = a.audio!.clips[r.anchor].beats.map((b) => b - r.audio_start);
+        const off = Math.max(...r.cuts.slice(1).map((c) => (beats.length ? Math.min(...beats.map((b) => Math.abs(b - c.at))) : 0)), 0);
+        if (beats.length >= 4 && off > 0.04) throw new Error(`o tăietură e la ${Math.round(off * 1000)} ms de beat`);
+        const res = await fetch(projectFile(need(ctx.id), r.file), { method: "HEAD" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return `${r.real_duration} s · ${r.cuts.length} tăieturi · max ${Math.round(off * 1000)} ms de beat · ${mb(r.bytes)} · randat în ${r.seconds} s`;
       },
       f2delete: async () => {
         await deleteClip(need(ctx.id), need(ctx.clip).id);
@@ -323,6 +337,7 @@ function ManualUpload({ onDone }: { onDone: () => void }) {
   const [seen, setSeen] = useState<FrameVision[]>([]);
   const [visionInfo, setVisionInfo] = useState("");
   const [chosen, setChosen] = useState<Moment[]>([]);
+  const [reel, setReel] = useState<Reel | null>(null);
 
   async function preprocess() {
     if (!projectId) return;
@@ -335,6 +350,7 @@ function ManualUpload({ onDone }: { onDone: () => void }) {
       setHeard(a.audio?.clips ?? {});
       setSeen(a.vision?.frames ?? []);
       setChosen(a.moments?.items ?? []);
+      setReel(a.reel ?? null);
       setVisionInfo(a.vision ? `${a.vision.gemini ? `Gemini ${a.vision.model}` : t.diag.localOnly} · ${a.vision.requests} ${t.diag.requests} · ${a.vision.seconds} s${a.vision.errors[0] ? ` · ${a.vision.errors[0]}` : ""}` : "");
     } catch (e) {
       setError(e instanceof ApiError ? `${e.status} · ${e.detail}` : String(e));
@@ -371,6 +387,7 @@ function ManualUpload({ onDone }: { onDone: () => void }) {
     setHeard({});
     setSeen([]);
     setChosen([]);
+    setReel(null);
     onDone();
   }
 
@@ -415,6 +432,8 @@ function ManualUpload({ onDone }: { onDone: () => void }) {
           {error}
         </p>
       )}
+
+      {reel && projectId && <ReelView projectId={projectId} reel={reel} />}
 
       <ul className="mt-5 space-y-4">
         {results.map(({ clip, ms, mbps }) => (
@@ -484,6 +503,34 @@ function AudioView({ c }: { c: AudioClip }) {
           <EnergyCurve data={c.energy} moments={c.drops.map((d) => ({ id: String(d.t), t: d.t }))} height={90} axis />
         </div>
       )}
+    </div>
+  );
+}
+
+/** F7: reel-ul randat, cu lista tăieturilor (unde cade fiecare, din ce clip și cât de tare e sunetul acolo). */
+function ReelView({ projectId, reel }: { projectId: string; reel: Reel }) {
+  const { t } = useLang();
+  return (
+    <div className="inset-tint mt-5 grid gap-4 rounded-[18px] p-3 sm:grid-cols-[10rem_1fr]">
+      <video src={projectFile(projectId, reel.file)} poster={projectFile(projectId, reel.poster)} controls playsInline className="aspect-[9/16] w-40 rounded-[12px] bg-black" />
+      <div>
+        <p className="kicker">{t.diag.reelOut}</p>
+        <p className="num mt-1 text-[0.78rem] text-muted">
+          {reel.width}×{reel.height} · {reel.fps} fps · {reel.real_duration} s · {mb(reel.bytes)} · {reel.seconds} s
+        </p>
+        <ol className="mt-3 space-y-1 text-[0.8rem]">
+          {reel.cuts.map((c) => (
+            <li key={c.at} className="num grid grid-cols-[3.4rem_3.2rem_1fr_2.4rem] gap-2 text-muted">
+              <span className="text-ink">{c.at.toFixed(2)}</span>
+              <span>+{c.duration.toFixed(2)}</span>
+              <span className="truncate">
+                {c.name} @ {c.src.toFixed(1)} s
+              </span>
+              <span className="text-right text-amber">{c.hype.toFixed(1)}</span>
+            </li>
+          ))}
+        </ol>
+      </div>
     </div>
   );
 }

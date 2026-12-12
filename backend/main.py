@@ -23,7 +23,7 @@ import pipeline
 
 load_dotenv(find_dotenv())
 
-VERSION = "0.8.0"
+VERSION = "0.9.0"
 STARTED = time.time()
 
 MAX_CLIPS = 10
@@ -300,12 +300,14 @@ def project_analysis(project_id: str) -> dict:
 
 
 @app.api_route("/api/projects/{project_id}/files/{path:path}", methods=["GET", "HEAD"])
-def project_file(project_id: str, path: str):
-    """Fișierele generate, doar din work/ și out/ (nu originalele din raw/)."""
+def project_file(project_id: str, path: str, download: bool = False):
+    """Fișierele generate, doar din work/ și out/ (nu originalele din raw/). `?download=1` = descărcare, nu redare."""
     base = project_dir(project_id).resolve()
     target = (base / path).resolve()
     if not (target.is_relative_to(base / "work") or target.is_relative_to(base / "out")) or not target.is_file():
         raise HTTPException(404, "Fișierul nu există.")
+    if download:
+        return FileResponse(target, filename=f"afterglow-{target.name}")
     return FileResponse(target)
 
 

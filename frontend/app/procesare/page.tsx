@@ -113,6 +113,7 @@ export default function ProcessingPage() {
   const goodCount = real ? (picked ? picked.length : realCards.filter((c) => c.score >= 7).length) : found.length;
   const clipCount = project?.clips.length || clips.length || 6;
 
+  const reel = analysis?.reel;
   const details = [
     status?.status === "queued"
       ? t.processing.queued(status.queue)
@@ -125,6 +126,11 @@ export default function ProcessingPage() {
         : real
           ? t.processing.steps[2][1]
           : `${Math.round(curveP * CANDIDATES)} / ${CANDIDATES} · ${t.processing.steps[2][1]}`,
+    reel
+      ? `hype reel ${Math.round(reel.real_duration)} s · ${reel.cuts.length} ${t.result.cuts}`
+      : status?.step === "reel" && status.status === "processing"
+        ? `hype reel · ${Math.round(status.progress * 100)}%`
+        : t.processing.steps[3][1],
   ];
 
   return (

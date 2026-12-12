@@ -149,6 +149,23 @@ export type Moment = {
   source: "gemini" | "local";
 };
 
+/** F7: hype reel-ul randat și de unde vine fiecare bucată. */
+export type Reel = {
+  file: string;
+  poster: string;
+  anchor: string;
+  audio_start: number;
+  duration: number;
+  real_duration: number;
+  width: number;
+  height: number;
+  fps: number;
+  has_audio: boolean;
+  bytes: number;
+  seconds: number;
+  cuts: { at: number; duration: number; moment: string; clip: string; name: string; src: number; hype: number; loudness: number }[];
+};
+
 export type Analysis = {
   preprocess?: { clips: Record<string, PreparedClip>; seconds: number; footage_seconds: number };
   audio?: {
@@ -167,6 +184,7 @@ export type Analysis = {
     weights: { audio: number; visual: number; drop_bonus: number };
     seconds: number;
   };
+  reel?: Reel;
   vision?: { frames: FrameVision[]; model: string; gemini: number; local: number; cached: number; requests: number; errors: string[]; seconds: number };
   timings?: Record<string, number>;
 };

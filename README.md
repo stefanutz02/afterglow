@@ -8,18 +8,18 @@ Uneltele de clipuri existente aleg momentele după ce se *vorbește*. La un conc
 
 Făcut de [Era Innovations](https://erainnovations.ro) la Hackstage.ai 2026.
 
-**Versiunea curentă: 0.8.0** · istoricul complet în `CHANGELOG.md`.
+**Versiunea curentă: 0.9.0** · istoricul complet în `CHANGELOG.md`.
 
-## Screenshot-uri (v0.8.0)
+## Screenshot-uri (v0.9.0)
 
 | Prima pagină | Eveniment + upload |
 |---|---|
-| ![Prima pagină](screenshots/v0.8.0/00-landing.png) | ![Eveniment](screenshots/v0.8.0/01-eveniment.png) |
+| ![Prima pagină](screenshots/v0.9.0/00-landing.png) | ![Eveniment](screenshots/v0.9.0/01-eveniment.png) |
 | **Procesare live** | **Rezultat** |
-| ![Procesare](screenshots/v0.8.0/02-procesare.png) | ![Rezultat](screenshots/v0.8.0/03-rezultat.png) |
+| ![Procesare](screenshots/v0.9.0/02-procesare.png) | ![Rezultat](screenshots/v0.9.0/03-rezultat.png) |
 | **Kit de postare** | **Pe telefon** |
-| ![Kit](screenshots/v0.8.0/04-kit.png) | ![Mobil](screenshots/v0.8.0/05-mobil-rezultat.png) |
-| ![Diagnostic](screenshots/v0.8.0/06-diagnostic.png) | |
+| ![Kit](screenshots/v0.9.0/04-kit.png) | ![Mobil](screenshots/v0.9.0/05-mobil-rezultat.png) |
+| ![Diagnostic](screenshots/v0.9.0/06-diagnostic.png) | |
 
 ## Structura
 
@@ -83,7 +83,7 @@ Pentru frontend-ul local legat de API-ul local: `NEXT_PUBLIC_API_URL=http://loca
 | `POST /api/projects/{id}/process` | pornește procesarea în fundal (F3 acum, pașii următori pe rând) |
 | `GET /api/projects/{id}/status` | statusul pentru polling: pas, progres, eroare, timp |
 | `GET /api/projects/{id}/analysis` | rezultatele (`project.json`): fișiere preprocesate, analiza audio (BPM, beat-uri, curba de energie, drop-uri, clipul ancoră), scorurile Gemini pe cadre, momentele alese (hype score, interval pe beat, motiv), timpi |
-| `GET /api/projects/{id}/files/{cale}` | fișiere generate din `work/` și `out/` |
+| `GET /api/projects/{id}/files/{cale}` | fișiere generate din `work/` și `out/` (ex. `out/reel.mp4`); `?download=1` pentru descărcare |
 | `GET /api/diagnostics` | server, unelte, totaluri, limite, ce chei sunt setate (fără valori) |
 
 Baza de date e SQLite, un singur fișier: `DATA_DIR/afterglow.db` (pe server `/srv/afterglow/data/afterglow.db`), creat automat la pornire.
