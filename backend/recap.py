@@ -1,0 +1,299 @@
+"""F8: recap = același montaj ca hype reel-ul + voice over, ca să se poată compara cu și fără voce (rețeta lui Riki).
+
+Gemini scrie scriptul (prompts/voiceover.md) → TTS (edge-tts sau ElevenLabs) → muzica scade sub voce
+→ faster-whisper dă timpii fiecărui cuvânt → subtitrări cuvânt cu cuvânt arse în video + „Made with AI”.
+"""
+
+import asyncio
+import hashlib
+import json
+import os
+import re
+import subprocess
+import urllib.request
+from pathlib import Path
+
+from pydantic import BaseModel, Field
+
+import vision
+
+MAX_WORDS = 40  # promptul cere 35; lăsăm o mică toleranță înainte să alegem altă variantă
+GAP = 0.12  # pauza minimă între replici
+
+THEMES = {
+    "atmosfera": {"ro": "atmosferă", "en": "atmosphere"},
+    "nostalgie": {"ro": "nostalgie", "en": "nostalgia"},
+    "anunt": {"ro": "anunț artist", "en": "artist announcement"},
+}
+LANGUAGE = {"ro": "română", "en": "engleză"}
+TAG_WORDS = {
+    "fireworks": "artificii", "confetti": "confetti", "lights": "lumini de scenă", "crowd": "mulțimea",
+    "hands_up": "mâini sus", "artist": "artistul pe scenă", "wide": "cadru larg cu scena", "people": "oameni care dansează și cântă",
+}
+EDGE_VOICES = {"ro": "ro-RO-EmilNeural", "en": "en-US-AndrewNeural"}
+
+
+class Line(BaseModel):
+    start: float = Field(ge=0)
+    end: float = Field(ge=0)
+    text: str
+
+
+class Variant(BaseModel):
+    lines: list[Line]
+
+
+class RecapError(Exception):
+    pass
+
+
+# ---------- 1. scriptul ----------
+
+
+def shots(p: dict) -> str:
+    """Cadrele reel-ului, în ordine, cu secunda la care apar (din etichetele Gemini)."""
+    out = []
+    for c in p["cuts"]:
+        words = [TAG_WORDS[t] for t in c["tags"] if t in TAG_WORDS][:2] or ["mulțimea la concert"]
+        out.append(f"{c['at']:.0f} s: {', '.join(words)}")
+    if p.get("card"):
+        out.append(f"{p['card']['at']:.0f} s: final cu numele evenimentului")
+    return "; ".join(out)
+
+
+def fill(template: str, values: dict) -> str:
+    # doar câmpurile cunoscute: Riki poate folosi acolade în text fără să strice nimic
+    for k, v in values.items():
+        template = template.replace("{" + k + "}", str(v))
+    return re.sub(r"<!--.*?-->", "", template, flags=re.S).strip()
+
+
+def words_of(v: Variant) -> int:
+    return sum(len(line.text.split()) for line in v.lines)
+
+
+def fallback(project: dict, lang: str, duration: float, drop: float | None) -> Variant:
+    """Fără Gemini: un script scurt, fără nimic inventat (doar numele evenimentului și cererea de final)."""
+    name = project["name"]
+    if lang == "en":
+        texts = [f"This was {name}.", "Lights, the beat, and everyone who stayed till the end.", "Send this to who you're going with."]
+    else:
+        texts = [f"Asta a fost {name}.", "Lumini, beat și oameni care n-au plecat până la final.", "Trimite-i cuiva cu care mergi."]
+    if duration < 10:
+        texts = texts[:1] + texts[2:]
+    starts = [0.3, (drop + 0.8) if drop and drop < duration - 6 else duration * 0.35, duration - 3.2][: len(texts)]
+    if len(texts) == 2:
+        starts = [0.3, max(2.5, duration - 2.6)]
+    return Variant(lines=[Line(start=s, end=s + 2, text=t) for s, t in zip(starts, texts)])
+
+
+def write_script(project: dict, lang: str, p: dict, drop: float | None) -> dict:
+    values = {
+        "event": project["name"],
+        "seconds": round(p["duration"]),
+        "theme": THEMES.get(project.get("theme") or "atmosfera", THEMES["atmosfera"])[lang],
+        "shots": shots(p),
+        "drop": f"{drop:.0f}" if drop is not None else "fără drop clar",
+        "language": LANGUAGE[lang],
+    }
+    prompt = fill((vision.PROMPTS / "voiceover.md").read_text(), values)
+    if vision.has_key():
+        try:
+            variants = vision.generate_json([prompt], list[Variant], temperature=0.8)
+            for v in variants:  # pauza pentru drop vine uneori ca replică goală: e doar liniște
+                v.lines = sorted((x for x in v.lines if re.search(r"\w", x.text)), key=lambda x: x.start)
+            usable = [v for v in variants if v.lines and words_of(v) <= MAX_WORDS]
+            if usable:
+                return {"source": "gemini", "variants": [v.model_dump() for v in variants], "chosen": variants.index(usable[0]), "prompt": values}
+            error = f"toate variantele au peste {MAX_WORDS} de cuvinte"
+        except vision.VisionError as e:
+            error = str(e)
+    else:
+        error = "fără cheie Gemini"
+    v = fallback(project, lang, p["duration"], drop)
+    return {"source": "local", "error": error, "variants": [v.model_dump()], "chosen": 0, "prompt": values}
+
+
+# ---------- 2. vocea ----------
+
+
+def tts_provider() -> str:
+    if os.getenv("TTS_PROVIDER", "edge") == "elevenlabs" and os.getenv("ELEVENLABS_API_KEY"):
+        return "elevenlabs"
+    return "edge"
+
+
+def _elevenlabs(text: str, lang: str, out: Path) -> str:
+    voice = os.getenv(f"ELEVENLABS_VOICE_ID_{lang.upper()}") or os.getenv("ELEVENLABS_VOICE_ID_RO", "")
+    if not voice:
+        raise RecapError("lipsește ELEVENLABS_VOICE_ID_RO / _EN")
+    req = urllib.request.Request(
+        f"https://api.elevenlabs.io/v1/text-to-speech/{voice}?output_format=mp3_44100_128",
+        data=json.dumps({"text": text, "model_id": "eleven_multilingual_v2", "language_code": lang}).encode(),
+        headers={"xi-api-key": os.environ["ELEVENLABS_API_KEY"], "Content-Type": "application/json", "Accept": "audio/mpeg"},
+    )
+    with urllib.request.urlopen(req, timeout=60) as r:
+        out.write_bytes(r.read())
+    return voice
+
+
+def _edge(text: str, lang: str, out: Path) -> str:
+    import edge_tts
+
+    voice = os.getenv(f"EDGE_VOICE_{lang.upper()}") or EDGE_VOICES[lang]
+    asyncio.run(edge_tts.Communicate(text, voice, rate="+6%").save(str(out)))
+    return voice
+
+
+def speak(text: str, lang: str, folder: Path) -> tuple[Path, str, str]:
+    """O replică → mp3. Cache după text și voce: o reîncercare nu mai consumă credite ElevenLabs."""
+    provider = tts_provider()
+    folder.mkdir(parents=True, exist_ok=True)
+    out = folder / (hashlib.sha1(f"{provider}|{lang}|{text}".encode()).hexdigest()[:16] + ".mp3")
+    if out.exists() and out.stat().st_size > 0:
+        return out, provider, "cache"
+    try:
+        voice = _elevenlabs(text, lang, out) if provider == "elevenlabs" else _edge(text, lang, out)
+    except Exception as e:  # noqa: BLE001
+        if provider == "elevenlabs":  # plasă de siguranță: vocea gratuită
+            print(f"elevenlabs: {e}", flush=True)
+            return out, "edge", _edge(text, lang, out)
+        raise RecapError(f"Vocea nu a putut fi generată: {type(e).__name__}: {str(e)[:120]}") from e
+    return out, provider, voice
+
+
+def audio_len(path: Path) -> float:
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)], capture_output=True, text=True, timeout=30)
+    return float(r.stdout.strip() or 0)
+
+
+def place(lines: list[dict], lengths: list[float], total: float) -> tuple[list[float], float]:
+    """Pornirea fiecărei replici: cât mai aproape de timpul cerut de Gemini, fără suprapuneri, totul înainte de final.
+    Dacă vocea nu încape, o grăbim puțin (max. 1,25×)."""
+    room = total - 0.5
+    speed = max(1.0, min(1.25, (sum(lengths) + GAP * (len(lengths) - 1)) / max(room - 0.15, 1)))
+    lens = [x / speed for x in lengths]
+    starts: list[float] = []
+    prev_end = 0.15
+    for line, ln in zip(lines, lens):
+        starts.append(max(min(line["start"], room - ln), prev_end))
+        prev_end = starts[-1] + ln + GAP
+    # dacă tot depășește, tragem replicile înapoi de la coadă
+    overflow = starts[-1] + lens[-1] - room
+    if overflow > 0:
+        for i in range(len(starts) - 1, -1, -1):
+            limit = (starts[i - 1] + lens[i - 1] + GAP) if i else 0.1
+            move = min(overflow, starts[i] - limit)
+            starts[i] -= max(move, 0)
+            overflow = starts[-1] + lens[-1] - room
+            if overflow <= 0:
+                break
+    return [round(s, 3) for s in starts], speed
+
+
+def voice_track(files: list[Path], starts: list[float], speed: float, total: float, out: Path) -> None:
+    args = ["ffmpeg", "-y", "-v", "error"]
+    for f in files:
+        args += ["-i", str(f)]
+    parts = [f"[{i}:a]aresample=48000,aformat=channel_layouts=mono,atempo={speed:.3f},adelay={round(s * 1000)}:all=1[a{i}]" for i, s in enumerate(starts)]
+    mix = "".join(f"[a{i}]" for i in range(len(files))) + f"amix=inputs={len(files)}:normalize=0,apad=whole_dur={total:.3f}[v]"
+    subprocess.run(args + ["-filter_complex", ";".join(parts + [mix]), "-map", "[v]", "-t", f"{total:.3f}", "-ar", "48000", "-ac", "1", str(out)], check=True, capture_output=True, timeout=120)
+
+
+def mix(music_src: Path, start: float, total: float, voice: Path, out: Path) -> None:
+    """Muzica ancorei scade sub voce (sidechain) și revine în pauze; totul la -14 LUFS."""
+    fade_out = max(0.0, total - 0.6)
+    graph = (
+        f"[0:a]atrim=duration={total:.3f},asetpts=PTS-STARTPTS,aresample=48000,afade=t=in:d=0.05,afade=t=out:st={fade_out:.3f}:d=0.6[m];"
+        "[1:a]aresample=48000,aformat=channel_layouts=stereo,asplit=2[sc][vo];"
+        "[m][sc]sidechaincompress=threshold=0.015:ratio=12:attack=15:release=350:makeup=1[duck];"
+        "[vo]volume=1.9[vo2];[duck][vo2]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[out]"
+    )
+    subprocess.run(
+        ["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.3f}", "-t", f"{total:.3f}", "-i", str(music_src), "-i", str(voice),
+         "-filter_complex", graph, "-map", "[out]", "-t", f"{total:.3f}", "-ac", "2", str(out)],
+        check=True, capture_output=True, timeout=180,
+    )
+
+
+# ---------- 3. timpii cuvintelor ----------
+
+_whisper = {}
+
+
+def whisper_model_name() -> str:
+    return os.getenv("WHISPER_MODEL") or ("small" if (os.cpu_count() or 1) >= 6 else "base")
+
+
+def transcribe(voice: Path, lang: str) -> list[dict]:
+    from faster_whisper import WhisperModel
+
+    name = whisper_model_name()
+    if name not in _whisper:
+        _whisper[name] = WhisperModel(name, device="cpu", compute_type="int8")
+    segments, _ = _whisper[name].transcribe(str(voice), language=lang, word_timestamps=True, vad_filter=False, beam_size=1)
+    return [{"text": w.word.strip(), "start": round(w.start, 3), "end": round(w.end, 3)} for s in segments for w in (s.words or []) if w.word.strip()]
+
+
+def align(lines: list[dict], starts: list[float], lengths: list[float], heard: list[dict]) -> tuple[list[dict], str]:
+    """Textul exact din script, cu timpii auziți de whisper. Unde numărul de cuvinte nu se potrivește, împărțim replica
+    proporțional cu lungimea cuvintelor (tot sincron, doar mai puțin precis)."""
+    words, exact = [], 0
+    for line, s, ln in zip(lines, starts, lengths):
+        mine = line["text"].split()
+        got = [w for w in heard if s - 0.25 <= w["start"] < s + ln + 0.25]
+        if len(got) == len(mine):
+            words += [{"text": m, "start": g["start"], "end": g["end"]} for m, g in zip(mine, got)]
+            exact += 1
+            continue
+        weights = [len(m) + 2 for m in mine]
+        t = s
+        for m, wgt in zip(mine, weights):
+            d = ln * wgt / sum(weights)
+            words.append({"text": m, "start": round(t, 3), "end": round(t + d, 3)})
+            t += d
+    source = "whisper" if exact == len(lines) else "whisper parțial" if exact else "estimat"
+    return words, source
+
+
+# ---------- 4. subtitrările ----------
+
+
+def groups(words: list[dict]) -> list[list[dict]]:
+    """Câte 1–3 cuvinte pe ecran; grupul se rupe la punctuație și la pauze."""
+    out: list[list[dict]] = []
+    for w in words:
+        cur = out[-1] if out else None
+        if cur and len(cur) < 3 and w["start"] - cur[-1]["end"] < 0.35 and not re.search(r"[.!?,;:…]$", cur[-1]["text"]):
+            cur.append(w)
+        else:
+            out.append([w])
+    return out
+
+
+def subtitle_events(words: list[dict], ts, W: int, H: int, family: str) -> tuple[list[str], list[str]]:
+    style = [
+        f"Style: Sub,{family},62,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,1,0,0,0,100,100,0,0,1,5,2,5,40,40,0,1",
+    ]
+    events = []
+    gs = groups(words)
+    for gi, g in enumerate(gs):
+        g_end = g[-1]["end"]
+        nxt = gs[gi + 1][0]["start"] if gi + 1 < len(gs) else g_end + 0.4
+        if nxt - g_end < 0.3:
+            g_end = nxt
+        for wi, w in enumerate(g):
+            start = w["start"]
+            end = g[wi + 1]["start"] if wi + 1 < len(g) else g_end
+            if end <= start:
+                continue
+            parts = []
+            for k, x in enumerate(g):
+                txt = x["text"].replace("{", "(").replace("}", ")")
+                if k == wi:  # cuvântul spus acum: amber, puțin mai mare, cu pop scurt
+                    parts.append(f"{{\\c&H0047B5FF&\\fscx118\\fscy118\\t(0,90,\\fscx108\\fscy108)}}{txt}{{\\c&H00FFFFFF&\\fscx100\\fscy100}}")
+                else:
+                    parts.append(txt)
+            pop = "\\fscx92\\fscy92\\t(0,80,\\fscx100\\fscy100)" if wi == 0 else ""
+            events.append(f"Dialogue: 3,{ts(start)},{ts(end)},Sub,,0,0,0,,{{\\pos({W // 2},{round(H * 0.7)}){pop}}}{' '.join(parts)}")
+    return style, events

@@ -164,7 +164,8 @@ def _pop(start_ms: int, beats_ms: list[int], big: int = 165, alpha: str = "00", 
     return tags
 
 
-def write_ass(path: Path, hook: str, card_title: str, card_line: str, p: dict) -> None:
+def write_ass(path: Path, hook: str, card_title: str, card_line: str, p: dict, label: str = "Made with AI", extra: tuple[list[str], list[str]] = ([], [])) -> None:
+    """Textul arș în video. `extra` = (stiluri, evenimente) în plus, ex. subtitrările recap-ului; fără `hook`, începutul e fără text."""
     family = font()[1]
     hook = _clean(hook).upper()
     lines_ = _two_lines(hook)
@@ -188,14 +189,18 @@ def write_ass(path: Path, hook: str, card_title: str, card_line: str, p: dict) -
         f"Style: Card,{family},70,&H00FFFFFF,&H00FFFFFF,&H00101010,&H00000000,1,0,0,0,100,100,1,0,1,3,0,5,50,50,0,1",
         f"Style: CardGlow,{family},70,&H003690FF,&H00FFFFFF,&H003690FF,&H00000000,1,0,0,0,100,100,1,0,1,10,0,5,50,50,0,1",
         f"Style: Line,{family},40,&H0047B5FF,&H00FFFFFF,&H00101010,&H00000000,1,0,0,0,100,100,0,0,1,2,0,5,50,50,0,1",
+        *extra[0],
         f"Style: AI,{family},24,&H26FFFFFF,&H00FFFFFF,&H00000000,&H80000000,1,0,0,0,100,100,0,0,3,8,0,9,40,40,190,1",  # sus-dreapta: jos e caption-ul aplicației
         "",
         "[Events]",
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+        *extra[1],
         f"Dialogue: 0,{_ts(0)},{_ts(hook_end)},Glow,,0,0,0,,{{\\pos({W // 2},{H // 3}){_pop(0, beats_ms, alpha='80', blur=14)}{out_fx}}}{glow_text}",
         f"Dialogue: 1,{_ts(0)},{_ts(hook_end)},Hook,,0,0,0,,{{\\pos({W // 2},{H // 3}){anim}{out_fx}}}{hook_text}",
-        f"Dialogue: 2,{_ts(0)},{_ts(p['duration'])},AI,,0,0,0,,Made with AI",  # regula hackathonului: tot timpul
+        f"Dialogue: 2,{_ts(0)},{_ts(p['duration'])},AI,,0,0,0,,{label}",  # regula hackathonului: tot timpul
     ]
+    if not hook:
+        lines = [x for x in lines if ",Glow,," not in x and ",Hook,," not in x]
     if p["card"]:
         at = p["card"]["at"]
         cbeats = [round((b - at) * 1000) for b in p["beats"] if at + 0.25 < b < p["duration"] - 0.1]
@@ -252,7 +257,8 @@ def _hit(lead: float) -> str:
     )
 
 
-def ffmpeg_args(p: dict, prepared: dict, base: Path, ass: Path, out: Path) -> list[str]:
+def ffmpeg_args(p: dict, prepared: dict, base: Path, ass: Path, out: Path, audio: Path | None = None) -> list[str]:
+    """Fără `audio`: sunetul ancorei, normalizat. Cu `audio`: un fișier gata mixat (recap-ul cu voce)."""
     args: list[str] = []
     filters: list[str] = []
     period = 60 / p["tempo"] if 60 <= p.get("tempo", 0) <= 200 else 0.5
@@ -290,7 +296,10 @@ def ffmpeg_args(p: dict, prepared: dict, base: Path, ass: Path, out: Path) -> li
         filters.append(f"[{cur}][v{i}]xfade=transition={name}:duration={max(lead_f, 1) / FPS:.4f}:offset={offset:.4f}[x{i}]")
         cur, at_f = f"x{i}", at_f + frames - lead_f
     n = len(pieces)
-    args += ["-ss", f"{p['audio_start']:.3f}", "-t", f"{p['duration']:.3f}", "-i", str(base / prepared[p["anchor"]]["video"])]
+    if audio:
+        args += ["-i", str(audio)]
+    else:
+        args += ["-ss", f"{p['audio_start']:.3f}", "-t", f"{p['duration']:.3f}", "-i", str(base / prepared[p["anchor"]]["video"])]
     fontfile = font()[0]
     fontsdir = f":fontsdir='{Path(fontfile).parent}'" if fontfile else ""
     filters.append(
@@ -298,10 +307,13 @@ def ffmpeg_args(p: dict, prepared: dict, base: Path, ass: Path, out: Path) -> li
         f"ass=filename='{ass}'{fontsdir},format=yuv420p[v]"
     )
     fade_out = max(0.0, p["duration"] - 0.6)  # muzica merge până la capăt, doar se stinge în ultimele 0,6 s
-    filters.append(
-        f"[{n}:a]atrim=duration={p['duration']:.3f},asetpts=PTS-STARTPTS,afade=t=in:d=0.05,afade=t=out:st={fade_out:.3f}:d=0.6,"
-        "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]"
-    )
+    if audio:
+        filters.append(f"[{n}:a]atrim=duration={p['duration']:.3f},asetpts=PTS-STARTPTS,aresample=48000[a]")
+    else:
+        filters.append(
+            f"[{n}:a]atrim=duration={p['duration']:.3f},asetpts=PTS-STARTPTS,afade=t=in:d=0.05,afade=t=out:st={fade_out:.3f}:d=0.6,"
+            "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]"
+        )
     return args + [
         "-filter_complex", ";".join(filters), "-map", "[v]", "-map", "[a]",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-r", str(FPS),

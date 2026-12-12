@@ -8,7 +8,7 @@ import { useEvent, type Clip, type EventForm } from "@/lib/event";
 import { clips as demoClips, fmt } from "@/lib/demo";
 import { Segmented } from "@/components/Segmented";
 import { Stagger, Item } from "@/components/Stagger";
-import { ApiError, createProject, deleteClip, LANGUAGES, MAX_CLIP_MB, TONES, uploadClip } from "@/lib/api";
+import { ApiError, createProject, deleteClip, LANGUAGES, MAX_CLIP_MB, THEMES, TONES, uploadClip } from "@/lib/api";
 import { rememberProject } from "@/lib/useProject";
 
 const MAX_CLIPS = 10;
@@ -128,6 +128,7 @@ export default function EventPage() {
           tickets: form.tickets,
           language: LANGUAGES[form.language],
           tone: TONES[form.tone],
+          theme: THEMES[form.theme],
         });
         id = project.id;
         setProjectId(id);
@@ -218,6 +219,9 @@ export default function EventPage() {
             </Field>
             <Field label={t.event.tone} as="div">
               <Segmented id="tone" options={t.event.tones} value={form.tone} onChange={(i) => set("tone", i as EventForm["tone"])} />
+            </Field>
+            <Field label={t.event.theme} as="div">
+              <Segmented id="theme" options={t.event.themes} value={form.theme} onChange={(i) => set("theme", i as EventForm["theme"])} />
             </Field>
           </div>
         </Item>

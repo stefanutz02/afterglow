@@ -126,6 +126,7 @@ export default function ProcessingPage() {
   const clipCount = project?.clips.length || clips.length || 6;
 
   const reel = analysis?.reel;
+  const recap = analysis?.recap;
   const details = [
     status?.status === "queued"
       ? t.processing.queued(status.queue)
@@ -143,6 +144,13 @@ export default function ProcessingPage() {
       : status?.step === "reel" && status.status === "processing"
         ? `hype reel · ${Math.round(status.progress * 100)}%`
         : t.processing.steps[3][1],
+    recap
+      ? `${recap.words.length} ${t.processing.words} · ${recap.tts.provider === "elevenlabs" ? "ElevenLabs" : "edge-tts"} · whisper`
+      : status?.step === "recap" && status.status === "processing"
+        ? `${t.processing.recapPhase[status.message] ?? status.message} · ${Math.round(status.progress * 100)}%`
+        : real
+          ? t.processing.steps[4][1].split(" · ")[0]
+          : t.processing.steps[4][1],
   ];
 
   return (

@@ -8,18 +8,18 @@ Uneltele de clipuri existente aleg momentele după ce se *vorbește*. La un conc
 
 Făcut de [Era Innovations](https://erainnovations.ro) la Hackstage.ai 2026.
 
-**Versiunea curentă: 0.11.0** · istoricul complet în `CHANGELOG.md`.
+**Versiunea curentă: 0.12.0** · istoricul complet în `CHANGELOG.md`.
 
-## Screenshot-uri (v0.9.0)
+## Screenshot-uri (v0.12.0)
 
 | Prima pagină | Eveniment + upload |
 |---|---|
-| ![Prima pagină](screenshots/v0.9.0/00-landing.png) | ![Eveniment](screenshots/v0.9.0/01-eveniment.png) |
+| ![Prima pagină](screenshots/v0.12.0/00-landing.png) | ![Eveniment](screenshots/v0.12.0/01-eveniment.png) |
 | **Procesare live** | **Rezultat** |
-| ![Procesare](screenshots/v0.9.0/02-procesare.png) | ![Rezultat](screenshots/v0.9.0/03-rezultat.png) |
+| ![Procesare](screenshots/v0.12.0/02-procesare.png) | ![Rezultat](screenshots/v0.12.0/03-rezultat.png) |
 | **Kit de postare** | **Pe telefon** |
-| ![Kit](screenshots/v0.9.0/04-kit.png) | ![Mobil](screenshots/v0.9.0/05-mobil-rezultat.png) |
-| ![Diagnostic](screenshots/v0.9.0/06-diagnostic.png) | |
+| ![Kit](screenshots/v0.12.0/04-kit.png) | ![Mobil](screenshots/v0.12.0/05-mobil-rezultat.png) |
+| ![Diagnostic](screenshots/v0.12.0/06-diagnostic.png) | |
 
 ## Structura
 
@@ -74,7 +74,7 @@ Pentru frontend-ul local legat de API-ul local: `NEXT_PUBLIC_API_URL=http://loca
 | Rută | Ce face |
 |---|---|
 | `GET /api/health` | starea serverului: versiune, FFmpeg, `DATA_DIR` |
-| `POST /api/projects` | creează evenimentul (F1): `name` (obligatoriu), `artist`, `date`, `city`, `tickets`, `language` (`ro`/`en`/`both`), `tone` (`energic`/`elegant`/`amuzant`) |
+| `POST /api/projects` | creează evenimentul (F1): `name` (obligatoriu), `artist`, `date`, `city`, `tickets`, `language` (`ro`/`en`/`both`), `tone` (`energic`/`elegant`/`amuzant`), `theme` (`atmosfera`/`nostalgie`/`anunt`: ideea clipului) |
 | `GET /api/projects/{id}` | evenimentul salvat, cu clipurile lui |
 | `DELETE /api/projects/{id}` | șterge proiectul și fișierele lui |
 | `POST /api/projects/{id}/clips` | urcă un clip (F2, multipart `file`): MP4/MOV, max 60 s, 500 MB, 10 pe proiect |
@@ -83,12 +83,14 @@ Pentru frontend-ul local legat de API-ul local: `NEXT_PUBLIC_API_URL=http://loca
 | `POST /api/projects/{id}/process` | pornește procesarea în fundal (F3 acum, pașii următori pe rând) |
 | `GET /api/projects/{id}/status` | statusul pentru polling: pas, progres, eroare, timp |
 | `GET /api/projects/{id}/analysis` | rezultatele (`project.json`): fișiere preprocesate, analiza audio (BPM, beat-uri, curba de energie, drop-uri, clipul ancoră), scorurile Gemini pe cadre, momentele alese (hype score, interval pe beat, motiv), timpi |
-| `GET /api/projects/{id}/files/{cale}` | fișiere generate din `work/` și `out/` (ex. `out/reel.mp4`); `?download=1` pentru descărcare |
+| `GET /api/projects/{id}/files/{cale}` | fișiere generate din `work/` și `out/` (ex. `out/reel.mp4`, `out/recap.mp4`); `?download=1` pentru descărcare |
 | `GET /api/diagnostics` | server, unelte, totaluri, limite, ce chei sunt setate (fără valori) |
 
 Baza de date e SQLite, un singur fișier: `DATA_DIR/afterglow.db` (pe server `/srv/afterglow/data/afterglow.db`), creat automat la pornire.
 
-Promptul pentru Gemini e în `backend/prompts/vision.md` (se poate edita fără restart). Modelul se alege cu `GEMINI_MODEL` (implicit `gemini-3.5-flash-lite`).
+Prompturile pentru Gemini sunt în `backend/prompts/` (se pot edita fără restart): `vision.md` (cadre, F5), `voiceover.md` (scriptul recap-ului, F8), `captions.md` (texte, F9). Modelul se alege cu `GEMINI_MODEL` (implicit `gemini-3.5-flash-lite`).
+
+Recap-ul (F8) e același montaj ca hype reel-ul, cu voice over: Gemini scrie scriptul, vocea vine din edge-tts (`TTS_PROVIDER=edge`, implicit, gratuit) sau ElevenLabs (`TTS_PROVIDER=elevenlabs` + `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID_RO`, `ELEVENLABS_VOICE_ID_EN`; dacă ElevenLabs pică, se folosește edge-tts). Vocile edge se pot schimba cu `EDGE_VOICE_RO` / `EDGE_VOICE_EN`. Subtitrările au timpii din faster-whisper (`WHISPER_MODEL`, implicit `small` pe ≥ 6 nuclee, altfel `base`). Replicile generate se țin în cache, deci o reprocesare nu mai consumă credite ElevenLabs.
 
 Variabile în `.env`: `FRONTEND_ORIGINS` (domeniile frontend-ului, separate prin virgulă, pentru CORS), `DATA_DIR`, plus cheile pentru Gemini și ElevenLabs.
 

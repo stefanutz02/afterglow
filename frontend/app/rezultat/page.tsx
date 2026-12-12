@@ -19,12 +19,14 @@ export default function ResultPage() {
   const project = useProject();
   const [tab, setTab] = useState(1);
   const [reel, setReel] = useState<{ src: string; poster: string } | null>(null);
+  const [recap, setRecap] = useState<{ src: string; poster: string } | null>(null);
 
   // F7: reel-ul real, dacă proiectul are unul; restul ecranului rămâne pe demo până la F10
   useEffect(() => {
     if (!project) return;
     getAnalysis(project.id)
       .then((a) => {
+        if (a.recap) setRecap({ src: projectFile(project.id, a.recap.file), poster: projectFile(project.id, a.recap.poster) });
         if (!a.reel) return;
         setReel({ src: projectFile(project.id, a.reel.file), poster: projectFile(project.id, a.reel.poster) });
         setTab(0);
@@ -59,7 +61,7 @@ export default function ResultPage() {
             value={tab}
             onChange={setTab}
           />
-          <Player tab={tab} eventName={eventName} reel={reel} />
+          <Player tab={tab} eventName={eventName} reel={tab === 1 ? recap : reel} />
         </Item>
 
         <div className="grid content-start gap-6">
@@ -147,10 +149,10 @@ function Player({ tab, eventName, reel }: { tab: number; eventName: string; reel
   const lines = recapLines[lang];
   const line = lines[Math.floor(time / (length / lines.length)) % lines.length];
 
-  if (tab === 0 && reel)
+  if (tab < 2 && reel)
     return (
       <div className="relative mt-4 aspect-[9/16] w-full overflow-hidden rounded-[30px] border border-white/10 bg-black shadow-[0_40px_100px_-30px_rgb(255_90_54/.3)] lg:max-h-[700px]">
-        <video src={reel.src} poster={reel.poster} controls playsInline preload="metadata" className="absolute inset-0 h-full w-full object-cover" />
+        <video key={reel.src} src={reel.src} poster={reel.poster} controls playsInline preload="metadata" className="absolute inset-0 h-full w-full object-cover" />
         <a href={`${reel.src}?download=1`} className="chip absolute top-4 right-4 !text-[0.8rem]">
           ↓ {t.result.download}
         </a>

@@ -7,3 +7,6 @@ soundfile
 numpy
 google-genai
 pillow
+faster-whisper
+av<19  # PyAV 19 a scos metadata_errors, folosit de faster-whisper 1.2.1
+edge-tts

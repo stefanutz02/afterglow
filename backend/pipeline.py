@@ -17,6 +17,7 @@ import audio
 import db
 import media
 import moments
+import recap
 import reel
 import vision
 
@@ -325,7 +326,90 @@ def render_reel(project_id: str, results: dict) -> None:
     progress.set(1, f"{len(p['cuts'])}", force=True)
 
 
-STEPS = [("preprocess", preprocess), ("audio", analyze_audio), ("vision", analyze_frames), ("moments", pick_moments), ("reel", render_reel)]
+def render_recap(project_id: str, results: dict) -> None:
+    """F8: același montaj ca reel-ul + voice over (Gemini → TTS), muzica sub voce, subtitrări cuvânt cu cuvânt."""
+    progress = Progress(project_id, "recap")
+    started = time.time()
+    base = project_dir(project_id)
+    work = base / "work"
+    with db.connect() as conn:
+        project = dict(conn.execute("SELECT name, language, theme FROM projects WHERE id = ?", (project_id,)).fetchone())
+    lang = "en" if project["language"] == "en" else "ro"
+    rp = {k: v for k, v in results["reel"].items() if k in ("anchor", "audio_start", "duration", "tempo", "beats", "cuts", "card")}
+    prepared = results["preprocess"]["clips"]
+    anchor = results["audio"]["clips"][rp["anchor"]]
+    drops = [d["t"] - rp["audio_start"] for d in anchor["drops"] if 0.5 < d["t"] - rp["audio_start"] < rp["duration"] - 2]
+    drop = round(drops[0], 1) if drops else None
+
+    progress.set(0.02, "script")
+    script = recap.write_script(project, lang, rp, drop)
+    lines = script["variants"][script["chosen"]]["lines"]
+
+    progress.set(0.15, "voce")
+    files, providers, voices = [], set(), set()
+    for line in lines:
+        f, provider, voice = recap.speak(line["text"], lang, work / "tts")
+        files.append(f)
+        providers.add(provider)
+        voices.add(voice)
+    lengths = [recap.audio_len(f) for f in files]
+    starts, speed = recap.place(lines, lengths, rp["duration"])
+    voice_wav, mix_wav = work / "voice.wav", work / "recap-mix.wav"
+    try:
+        recap.voice_track(files, starts, speed, rp["duration"], voice_wav)
+        progress.set(0.3, "mix")
+        recap.mix(base / prepared[rp["anchor"]]["video"], rp["audio_start"], rp["duration"], voice_wav, mix_wav)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
+        print(f"recap audio {project_id}: {(e.stderr or b'')[-400:] or e}", flush=True)
+        raise StepError("Nu am putut mixa vocea cu muzica.") from e
+
+    progress.set(0.35, "subtitrări")
+    lens = [x / speed for x in lengths]
+    try:
+        heard = recap.transcribe(voice_wav, lang)
+        words, words_source = recap.align(lines, starts, lens, heard)
+    except Exception as e:  # noqa: BLE001 — fără whisper, subtitrările se estimează din durata replicilor
+        print(f"whisper {project_id}: {type(e).__name__}: {e}", flush=True)
+        heard = []
+        words, words_source = recap.align(lines, starts, lens, [])
+
+    label = "Made with AI · voce elevenlabs.io" if "elevenlabs" in providers else "Made with AI"
+    ass = work / "recap.ass"
+    card_line = CARD_LINE[lang]
+    styles, events = recap.subtitle_events(words, reel._ts, reel.W, reel.H, reel.font()[1])
+    reel.write_ass(ass, "", project["name"], card_line, rp, label=label, extra=(styles, events))
+    out, poster = base / "out" / "recap.mp4", base / "out" / "recap.jpg"
+    try:
+        run_ffmpeg(reel.ffmpeg_args(rp, prepared, base, ass, out, audio=mix_wav), rp["duration"], lambda f: progress.set(0.4 + 0.58 * f, "randare"))
+        info = media.probe(out)
+        media.thumbnail(out, poster, at=min(1.5, rp["duration"] / 2))
+    except (RuntimeError, subprocess.TimeoutExpired, media.InvalidVideo) as e:
+        print(f"recap {project_id}: {e}", flush=True)
+        raise StepError("Nu am putut monta recap-ul cu voce.") from e
+
+    results["recap"] = {
+        "file": "out/recap.mp4",
+        "poster": "out/recap.jpg",
+        "duration": rp["duration"],
+        "script": script,
+        "lines": [{**line, "start": s, "end": round(s + ln, 3)} for line, s, ln in zip(lines, starts, lens)],
+        "words": words,
+        "words_source": words_source,
+        "heard": " ".join(w["text"] for w in heard),
+        "tts": {"provider": "elevenlabs" if "elevenlabs" in providers else "edge", "voices": sorted(voices), "speed": round(speed, 3)},
+        "whisper": recap.whisper_model_name(),
+        "width": info["width"],
+        "height": info["height"],
+        "fps": info["fps"],
+        "has_audio": info["has_audio"],
+        "real_duration": info["duration"],
+        "bytes": out.stat().st_size,
+        "seconds": round(time.time() - started, 2),
+    }
+    progress.set(1, f"{len(words)}", force=True)
+
+
+STEPS = [("preprocess", preprocess), ("audio", analyze_audio), ("vision", analyze_frames), ("moments", pick_moments), ("reel", render_reel), ("recap", render_recap)]
 
 
 def _run(project_id: str) -> None:

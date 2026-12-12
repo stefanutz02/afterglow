@@ -73,6 +73,7 @@ def init() -> None:
             "error": "TEXT NOT NULL DEFAULT ''",
             "job_started": "TEXT NOT NULL DEFAULT ''",
             "job_finished": "TEXT NOT NULL DEFAULT ''",
+            "theme": "TEXT NOT NULL DEFAULT 'atmosfera'",
         }.items():
             if col not in have:
                 conn.execute(f"ALTER TABLE projects ADD COLUMN {col} {decl}")

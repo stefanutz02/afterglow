@@ -3,6 +3,7 @@ export const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://api-afterglow
 
 export const LANGUAGES = ["ro", "en", "both"] as const;
 export const TONES = ["energic", "elegant", "amuzant"] as const;
+export const THEMES = ["atmosfera", "nostalgie", "anunt"] as const;
 export const MAX_CLIP_MB = 500;
 
 export type ProjectInput = {
@@ -13,6 +14,7 @@ export type ProjectInput = {
   tickets: string;
   language: (typeof LANGUAGES)[number];
   tone: (typeof TONES)[number];
+  theme: (typeof THEMES)[number];
 };
 
 export type ServerClip = {
@@ -185,6 +187,29 @@ export type Reel = {
   card: { at: number; duration: number; clip: string; src: number } | null;
 };
 
+export type RecapLine = { start: number; end: number; text: string };
+
+export type Recap = {
+  file: string;
+  poster: string;
+  duration: number;
+  script: { source: "gemini" | "local"; error?: string; variants: { lines: RecapLine[] }[]; chosen: number };
+  /** replicile puse pe timeline, după durata reală a vocii */
+  lines: RecapLine[];
+  words: { text: string; start: number; end: number }[];
+  words_source: "whisper" | "whisper parțial" | "estimat";
+  heard: string;
+  tts: { provider: "edge" | "elevenlabs"; voices: string[]; speed: number };
+  whisper: string;
+  width: number;
+  height: number;
+  fps: number;
+  has_audio: boolean;
+  real_duration: number;
+  bytes: number;
+  seconds: number;
+};
+
 export type Analysis = {
   preprocess?: { clips: Record<string, PreparedClip>; seconds: number; footage_seconds: number };
   audio?: {
@@ -204,6 +229,7 @@ export type Analysis = {
     seconds: number;
   };
   reel?: Reel;
+  recap?: Recap;
   vision?: { frames: FrameVision[]; model: string; gemini: number; local: number; cached: number; requests: number; errors: string[]; seconds: number };
   timings?: Record<string, number>;
 };
@@ -242,7 +268,7 @@ export type Diagnostics = {
   version: string;
   uptime_s: number;
   server: { python: string; os: string; cpus: number; load: number[]; memory_mb: { total?: number; available?: number }; disk_gb: { total: number; free: number } };
-  tools: { ffmpeg: string; ffprobe: string; librosa: string; numpy: string; "google-genai": string };
+  tools: { ffmpeg: string; ffprobe: string; librosa: string; numpy: string; "google-genai": string; "faster-whisper"?: string; "edge-tts"?: string };
   steps: string[];
   storage: { data_dir: string; data_dir_writable: boolean; db_mb: number };
   totals: { projects: number; clips: number; clips_gb: number; clips_minutes: number };

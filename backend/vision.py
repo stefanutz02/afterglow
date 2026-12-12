@@ -38,26 +38,17 @@ def has_key() -> bool:
     return bool(os.getenv("GEMINI_API_KEY"))
 
 
-def gemini_batch(paths: list[Path]) -> list[FrameScore]:
-    """O cerere către Gemini pentru câteva cadre. Reîncearcă la limită de cereri (429) sau server ocupat (5xx)."""
+def generate_json(contents: list, schema, temperature: float = 0.2):
+    """O cerere Gemini cu răspuns JSON validat după `schema`. Reîncearcă la 429/5xx, la JSON invalid și la erori de rețea."""
     from google import genai
     from google.genai import errors, types
 
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"], http_options=types.HttpOptions(timeout=TIMEOUT_MS))
-    contents: list = [(PROMPTS / "vision.md").read_text()]  # citit la fiecare rulare: Riki îl poate schimba fără restart
-    for i, path in enumerate(paths, 1):
-        contents += [f"Cadrul {i}:", types.Part.from_bytes(data=path.read_bytes(), mime_type="image/jpeg")]
-    config = types.GenerateContentConfig(response_mime_type="application/json", response_schema=list[FrameScore], temperature=0.2)
-
+    config = types.GenerateContentConfig(response_mime_type="application/json", response_schema=schema, temperature=temperature)
     for attempt in range(RETRIES):
         try:
             response = client.models.generate_content(model=model_name(), contents=contents, config=config)
-            scores = TypeAdapter(list[FrameScore]).validate_json(response.text or "[]")
-            by_frame = {s.frame: s for s in scores}
-            missing = [i for i in range(1, len(paths) + 1) if i not in by_frame]
-            if missing:
-                raise VisionError(f"Gemini nu a răspuns pentru cadrele {missing}")
-            return [by_frame[i] for i in range(1, len(paths) + 1)]
+            return TypeAdapter(schema).validate_json(response.text or "null")
         except errors.APIError as e:
             if e.code in (429, 500, 503) and attempt < RETRIES - 1:
                 time.sleep(8 * (attempt + 1))
@@ -73,6 +64,21 @@ def gemini_batch(paths: list[Path]) -> list[FrameScore]:
                 continue
             raise VisionError(f"Gemini nu răspunde (rețea): {type(e).__name__}: {str(e)[:120]}") from e
     raise VisionError("Gemini nu a răspuns")
+
+
+def gemini_batch(paths: list[Path]) -> list[FrameScore]:
+    """O cerere către Gemini pentru câteva cadre."""
+    from google.genai import types
+
+    contents: list = [(PROMPTS / "vision.md").read_text()]  # citit la fiecare rulare: Riki îl poate schimba fără restart
+    for i, path in enumerate(paths, 1):
+        contents += [f"Cadrul {i}:", types.Part.from_bytes(data=path.read_bytes(), mime_type="image/jpeg")]
+    scores = generate_json(contents, list[FrameScore])
+    by_frame = {s.frame: s for s in scores}
+    missing = [i for i in range(1, len(paths) + 1) if i not in by_frame]
+    if missing:
+        raise VisionError(f"Gemini nu a răspuns pentru cadrele {missing}")
+    return [by_frame[i] for i in range(1, len(paths) + 1)]
 
 
 def local_score(path: Path) -> FrameScore:

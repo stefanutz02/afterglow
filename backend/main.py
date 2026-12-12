@@ -23,7 +23,7 @@ import pipeline
 
 load_dotenv(find_dotenv())
 
-VERSION = "0.11.0"
+VERSION = "0.12.0"
 STARTED = time.time()
 
 MAX_CLIPS = 10
@@ -87,6 +87,7 @@ class ProjectIn(BaseModel):
     tickets: str = Field(default="", max_length=300)
     language: Literal["ro", "en", "both"] = "ro"
     tone: Literal["energic", "elegant", "amuzant"] = "energic"
+    theme: Literal["atmosfera", "nostalgie", "anunt"] = "atmosfera"  # o singură idee pe clip (rețeta)
 
 
 class Clip(BaseModel):
@@ -145,8 +146,8 @@ def create_project(data: ProjectIn) -> Project:
     project = Project(**data.model_dump(), id=secrets.token_hex(6), status="created", created_at=now(), updated_at=now())
     with db.connect() as conn:
         conn.execute(
-            "INSERT INTO projects (id, name, artist, date, city, tickets, language, tone, status, created_at, updated_at) "
-            "VALUES (:id, :name, :artist, :date, :city, :tickets, :language, :tone, :status, :created_at, :updated_at)",
+            "INSERT INTO projects (id, name, artist, date, city, tickets, language, tone, theme, status, created_at, updated_at) "
+            "VALUES (:id, :name, :artist, :date, :city, :tickets, :language, :tone, :theme, :status, :created_at, :updated_at)",
             project.model_dump(exclude={"clips"}),
         )
     return project
@@ -358,7 +359,7 @@ def diagnostics():
             "memory_mb": memory_mb(),
             "disk_gb": {"total": round(disk.total / 1e9, 1), "free": round(disk.free / 1e9, 1)},
         },
-        "tools": {"ffmpeg": media.tool_version("ffmpeg"), "ffprobe": media.tool_version("ffprobe"), **package_versions("librosa", "numpy", "google-genai")},
+        "tools": {"ffmpeg": media.tool_version("ffmpeg"), "ffprobe": media.tool_version("ffprobe"), **package_versions("librosa", "numpy", "google-genai", "faster-whisper", "edge-tts")},
         "steps": [name for name, _ in pipeline.STEPS],
         "storage": {
             "data_dir": str(path.resolve()),

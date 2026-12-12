@@ -6,16 +6,16 @@ import { motion } from "motion/react";
 import { useLang, Rich } from "@/lib/i18n";
 import {
   API_URL, ApiError, createProject, deleteClip, deleteProject, fileUrl, getAnalysis, getDiagnostics, getHealth, getProject, processAndWait, projectFile,
-  startProcessing, TAG_LABELS, uploadClip, type AudioClip, type FrameVision, type Moment, type Reel, type Diagnostics, type PreparedClip, type ProjectInput, type ServerClip, type Status,
+  startProcessing, TAG_LABELS, uploadClip, type AudioClip, type FrameVision, type Moment, type Recap, type Reel, type Diagnostics, type PreparedClip, type ProjectInput, type ServerClip, type Status,
 } from "@/lib/api";
 import { Stagger, Item } from "@/components/Stagger";
 import { EnergyCurve } from "@/components/EnergyCurve";
 
-const TESTS = ["health", "f1create", "f1get", "f1invalid", "f1missing", "f3empty", "f2txt", "f2corrupt", "f2upload", "f2thumb", "f3run", "f3files", "f4audio", "f5vision", "f6moments", "f7reel", "f2delete", "cleanup"] as const;
+const TESTS = ["health", "f1create", "f1get", "f1invalid", "f1missing", "f3empty", "f2txt", "f2corrupt", "f2upload", "f2thumb", "f3run", "f3files", "f4audio", "f5vision", "f6moments", "f7reel", "f8recap", "f2delete", "cleanup"] as const;
 type TestId = (typeof TESTS)[number];
 type TestState = { status: "pending" | "running" | "ok" | "fail"; ms?: number; detail?: string };
 
-const TEST_PROJECT: ProjectInput = { name: "Test diagnostic", artist: "", date: "", city: "", tickets: "", language: "ro", tone: "energic" };
+const TEST_PROJECT: ProjectInput = { name: "Test diagnostic", artist: "", date: "", city: "", tickets: "", language: "ro", tone: "energic", theme: "atmosfera" };
 
 const mb = (bytes: number) => `${(bytes / 1e6).toFixed(bytes < 1e7 ? 2 : 0)} MB`;
 const since = (s: number) => (s < 3600 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`);
@@ -160,6 +160,22 @@ export default function DiagnosticPage() {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return `${r.real_duration} s · ${r.cuts.length} tăieturi · max ${Math.round(off * 1000)} ms de beat · ${mb(r.bytes)} · randat în ${r.seconds} s`;
       },
+      // recap-ul: același montaj, cu voce; subtitrările vin din whisper, pe aceeași durată ca reel-ul
+      f8recap: async () => {
+        const a = await getAnalysis(need(ctx.id));
+        const r = a.recap;
+        if (!r) throw new Error("recap-ul lipsește");
+        if (r.width !== 720 || r.height !== 1280 || !r.has_audio) throw new Error(`${r.width}×${r.height} · audio ${r.has_audio}`);
+        if (Math.abs(r.real_duration - a.reel!.duration) > 0.15) throw new Error(`durată ${r.real_duration} s, reel-ul are ${a.reel!.duration} s`);
+        if (!r.lines.length || !r.words.length) throw new Error("fără voce sau fără subtitrări");
+        const late = r.lines.find((l) => l.end > r.duration + 0.05);
+        if (late) throw new Error(`replica „${late.text}” trece de final`);
+        const keyOn = !!(await getDiagnostics()).config.gemini_key;
+        if (keyOn && r.script.source !== "gemini") throw new Error(r.script.error || "cheia e setată, dar scriptul nu e de la Gemini");
+        const res = await fetch(projectFile(need(ctx.id), r.file), { method: "HEAD" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return `${r.lines.length} replici · ${r.words.length} cuvinte (${r.words_source}) · script ${r.script.source} · ${r.tts.provider} · ${r.seconds} s`;
+      },
       f2delete: async () => {
         await deleteClip(need(ctx.id), need(ctx.clip).id);
         const left = (await getProject(need(ctx.id))).clips.length;
@@ -247,6 +263,8 @@ export default function DiagnosticPage() {
             <Row k={t.diag.os} v={diag?.server.os ?? "–"} />
             <Row k="google-genai" v={diag ? diag.tools["google-genai"] || t.diag.no : "–"} good={diag ? !!diag.tools["google-genai"] : undefined} />
             <Row k="librosa" v={diag ? diag.tools.librosa || t.diag.no : "–"} good={diag ? !!diag.tools.librosa : undefined} />
+            <Row k="faster-whisper" v={diag ? diag.tools["faster-whisper"] || t.diag.no : "–"} good={diag ? !!diag.tools["faster-whisper"] : undefined} />
+            <Row k="edge-tts" v={diag ? diag.tools["edge-tts"] || t.diag.no : "–"} good={diag ? !!diag.tools["edge-tts"] : undefined} />
             <Row k={t.diag.ffmpeg} v={diag?.tools.ffmpeg.replace("ffmpeg version ", "").split(" ")[0] || t.diag.no} good={diag ? !!diag.tools.ffmpeg && !!diag.tools.ffprobe : undefined} />
           </dl>
         </Item>
@@ -338,6 +356,7 @@ function ManualUpload({ onDone }: { onDone: () => void }) {
   const [visionInfo, setVisionInfo] = useState("");
   const [chosen, setChosen] = useState<Moment[]>([]);
   const [reel, setReel] = useState<Reel | null>(null);
+  const [recap, setRecap] = useState<Recap | null>(null);
 
   async function preprocess() {
     if (!projectId) return;
@@ -351,6 +370,7 @@ function ManualUpload({ onDone }: { onDone: () => void }) {
       setSeen(a.vision?.frames ?? []);
       setChosen(a.moments?.items ?? []);
       setReel(a.reel ?? null);
+      setRecap(a.recap ?? null);
       setVisionInfo(a.vision ? `${a.vision.gemini ? `Gemini ${a.vision.model}` : t.diag.localOnly} · ${a.vision.requests} ${t.diag.requests} · ${a.vision.seconds} s${a.vision.errors[0] ? ` · ${a.vision.errors[0]}` : ""}` : "");
     } catch (e) {
       setError(e instanceof ApiError ? `${e.status} · ${e.detail}` : String(e));
@@ -388,6 +408,7 @@ function ManualUpload({ onDone }: { onDone: () => void }) {
     setSeen([]);
     setChosen([]);
     setReel(null);
+    setRecap(null);
     onDone();
   }
 
@@ -434,6 +455,7 @@ function ManualUpload({ onDone }: { onDone: () => void }) {
       )}
 
       {reel && projectId && <ReelView projectId={projectId} reel={reel} />}
+      {recap && projectId && <RecapView projectId={projectId} recap={recap} />}
 
       <ul className="mt-5 space-y-4">
         {results.map(({ clip, ms, mbps }) => (
@@ -508,6 +530,50 @@ function AudioView({ c }: { c: AudioClip }) {
 }
 
 /** F7: reel-ul randat, cu lista tăieturilor (unde cade fiecare, din ce clip și cât de tare e sunetul acolo). */
+/** F8: recap-ul cu voce, scriptul ales (și celelalte variante) și cuvintele subtitrate. */
+function RecapView({ projectId, recap }: { projectId: string; recap: Recap }) {
+  const { t } = useLang();
+  return (
+    <div className="inset-tint mt-5 grid gap-4 rounded-[18px] p-3 sm:grid-cols-[10rem_1fr]">
+      <video src={projectFile(projectId, recap.file)} poster={projectFile(projectId, recap.poster)} controls playsInline className="aspect-[9/16] w-40 rounded-[12px] bg-black" />
+      <div>
+        <p className="kicker">{t.diag.recapOut}</p>
+        <p className="num mt-1 text-[0.78rem] text-muted">
+          {recap.real_duration} s · script {recap.script.source}
+          {recap.script.error ? ` (${recap.script.error})` : ""} · {recap.tts.provider} {recap.tts.voices.join(", ")}
+          {recap.tts.speed > 1 ? ` · ${recap.tts.speed}×` : ""} · whisper {recap.whisper} · {recap.words_source} · {mb(recap.bytes)} · {recap.seconds} s
+        </p>
+        <ol className="mt-3 space-y-1 text-[0.82rem]">
+          {recap.lines.map((l) => (
+            <li key={l.start} className="grid grid-cols-[5.6rem_1fr] gap-2">
+              <span className="num text-muted">
+                {l.start.toFixed(1)}–{l.end.toFixed(1)} s
+              </span>
+              <span>{l.text}</span>
+            </li>
+          ))}
+        </ol>
+        <p className="mt-3 text-[0.78rem] text-muted">
+          {t.diag.heard}: <span className="text-ink">{recap.heard || "–"}</span>
+        </p>
+        {recap.script.variants.length > 1 && (
+          <details className="mt-2 text-[0.78rem] text-muted">
+            <summary className="cursor-pointer">{t.diag.otherVariants}</summary>
+            {recap.script.variants.map(
+              (v, i) =>
+                i !== recap.script.chosen && (
+                  <p key={i} className="mt-1">
+                    {v.lines.map((l) => l.text).join(" / ")}
+                  </p>
+                ),
+            )}
+          </details>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function ReelView({ projectId, reel }: { projectId: string; reel: Reel }) {
   const { t } = useLang();
   return (
