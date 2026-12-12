@@ -176,7 +176,11 @@ export type Reel = {
     hype: number;
     tags: string[];
     flash: boolean;
+    /** tranziția spre bucata asta, terminată fix pe beat */
+    transition: "none" | "hard" | "smoothleft" | "smoothright" | "smoothup" | "smoothdown" | "zoomin";
   }[];
+  tempo: number;
+  beats: number[];
   /** finalul de 2 s (eveniment + bilete), doar la reel-uri de cel puțin 10 s */
   card: { at: number; duration: number; clip: string; src: number } | null;
 };

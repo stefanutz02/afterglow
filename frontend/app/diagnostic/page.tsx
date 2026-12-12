@@ -528,6 +528,7 @@ function ReelView({ projectId, reel }: { projectId: string; reel: Reel }) {
                 {c.flash ? " ⚡" : ""}
               </span>
               <span className="truncate">
+                {c.transition !== "none" && c.transition !== "hard" ? `${c.transition} → ` : ""}
                 {c.name} @ {c.src.toFixed(1)} s
               </span>
               <span className="text-right text-amber">{c.hype.toFixed(1)}</span>

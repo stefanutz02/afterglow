@@ -281,9 +281,9 @@ def pick_moments(project_id: str, results: dict) -> None:
     progress.set(1, f"{len(picked['items'])}/{picked['target']}", force=True)
 
 
-CARD_LINE = {  # rândul de sub numele evenimentului, pe finalul de 2 s
-    "ro": ("Bilete: {t}", "Ne vedem la anul!"),
-    "en": ("Tickets: {t}", "See you next year!"),
+CARD_LINE = {  # finalul de 2 s: o singură cerere (link-ul de bilete merge în caption, F9)
+    "ro": "Trimite-i cuiva cu care mergi",
+    "en": "Send this to who you're going with",
 }
 
 
@@ -297,8 +297,7 @@ def render_reel(project_id: str, results: dict) -> None:
         project = dict(conn.execute("SELECT name, tickets, language FROM projects WHERE id = ?", (project_id,)).fetchone())
 
     p = reel.plan(results["moments"]["items"], results["audio"], results["preprocess"]["clips"])
-    with_tickets, without = CARD_LINE["en" if project["language"] == "en" else "ro"]
-    card_line = with_tickets.format(t=project["tickets"]) if project["tickets"] else without
+    card_line = CARD_LINE["en" if project["language"] == "en" else "ro"]
     # textul de început e deocamdată numele evenimentului; F9 îl poate înlocui cu un hook scris de Gemini
     ass = base / "work" / "reel.ass"
     reel.write_ass(ass, project["name"], project["name"], card_line, p)
