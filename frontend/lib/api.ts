@@ -245,7 +245,7 @@ export type Recap = {
   words: { text: string; start: number; end: number }[];
   words_source: "whisper" | "whisper parțial" | "estimat";
   heard: string;
-  tts: { provider: "edge" | "elevenlabs"; voices: string[]; speed: number };
+  tts: { provider: "edge" | "elevenlabs"; voices: string[]; speed: number; model?: string | null; fallback?: string | null };
   whisper: string;
   width: number;
   height: number;
@@ -339,6 +339,16 @@ export type Diagnostics = {
   totals: { projects: number; clips: number; clips_gb: number; clips_minutes: number };
   limits: { max_clips: number; max_clip_seconds: number; max_clip_mb: number; extensions: string[] };
   config: Record<string, string | boolean>;
+  elevenlabs?: {
+    ok: boolean;
+    error?: string;
+    model?: string;
+    tier?: string;
+    used?: number;
+    limit?: number;
+    subscription_error?: string;
+    voices?: Record<string, { ok: boolean; name?: string; category?: string; error?: string }>;
+  };
   jobs: { running: string | null; queued: number };
   recent_projects: { id: string; name: string; status: string; created_at: string; clips: number; seconds: number; bytes: number }[];
 };

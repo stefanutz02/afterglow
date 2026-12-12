@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -127,18 +128,78 @@ def tts_provider() -> str:
     return "edge"
 
 
+ELEVEN_API = "https://api.elevenlabs.io/v1"
+
+
+def eleven_model() -> str:
+    # multilingual_v2: cea mai bună voce în română (1 credit / caracter); flash_v2_5: jumătate de preț, mai plată
+    return os.getenv("ELEVENLABS_MODEL") or "eleven_multilingual_v2"
+
+
+def eleven_voice(lang: str) -> str:
+    return os.getenv(f"ELEVENLABS_VOICE_ID_{lang.upper()}") or os.getenv("ELEVENLABS_VOICE_ID_RO", "")
+
+
+def _eleven_call(path: str, body: dict | None = None, timeout: int = 60) -> bytes:
+    req = urllib.request.Request(
+        f"{ELEVEN_API}{path}",
+        data=json.dumps(body).encode() if body is not None else None,
+        headers={"xi-api-key": os.environ["ELEVENLABS_API_KEY"], "Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.read()
+    except urllib.error.HTTPError as e:
+        # mesajul ElevenLabs spune exact ce e greșit (cheie, voce, credite, permisiuni)
+        detail = e.read()[:300].decode(errors="replace")
+        try:
+            d = json.loads(detail).get("detail")
+            detail = d.get("message") or d.get("status") or detail if isinstance(d, dict) else str(d or detail)
+        except (ValueError, AttributeError):
+            pass
+        raise RecapError(f"ElevenLabs {e.code}: {detail}") from e
+
+
 def _elevenlabs(text: str, lang: str, out: Path) -> str:
-    voice = os.getenv(f"ELEVENLABS_VOICE_ID_{lang.upper()}") or os.getenv("ELEVENLABS_VOICE_ID_RO", "")
+    voice = eleven_voice(lang)
     if not voice:
         raise RecapError("lipsește ELEVENLABS_VOICE_ID_RO / _EN")
-    req = urllib.request.Request(
-        f"https://api.elevenlabs.io/v1/text-to-speech/{voice}?output_format=mp3_44100_128",
-        data=json.dumps({"text": text, "model_id": "eleven_multilingual_v2", "language_code": lang}).encode(),
-        headers={"xi-api-key": os.environ["ELEVENLABS_API_KEY"], "Content-Type": "application/json", "Accept": "audio/mpeg"},
-    )
-    with urllib.request.urlopen(req, timeout=60) as r:
-        out.write_bytes(r.read())
+    model = eleven_model()
+    body = {"text": text, "model_id": model}
+    if "v2_5" in model:  # doar modelele v2.5 acceptă limba impusă; restul o deduc din text
+        body["language_code"] = lang
+    out.write_bytes(_eleven_call(f"/text-to-speech/{voice}?output_format=mp3_44100_128", body))
     return voice
+
+
+_eleven_cache: dict = {"at": 0.0, "data": None}
+
+
+def elevenlabs_status() -> dict:
+    """Pentru /api/diagnostics: vocile există? câte credite au rămas? Nu consumă credite. Cache 2 min."""
+    if not os.getenv("ELEVENLABS_API_KEY"):
+        return {"ok": False, "error": "fără cheie"}
+    if _eleven_cache["data"] and time.time() - _eleven_cache["at"] < 120:
+        return _eleven_cache["data"]
+    data: dict = {"model": eleven_model(), "voices": {}}
+    try:
+        sub = json.loads(_eleven_call("/user/subscription", timeout=10))
+        data.update(tier=sub.get("tier"), used=sub.get("character_count"), limit=sub.get("character_limit"))
+    except (RecapError, OSError, ValueError) as e:
+        data["subscription_error"] = str(e)[:160]  # cheile cu permisiuni restrânse nu pot citi contul
+    for lang in ("ro", "en"):
+        vid = os.getenv(f"ELEVENLABS_VOICE_ID_{lang.upper()}", "")
+        if not vid:
+            data["voices"][lang] = {"ok": False, "error": "nesetat"}
+            continue
+        try:
+            v = json.loads(_eleven_call(f"/voices/{vid}", timeout=10))
+            data["voices"][lang] = {"ok": True, "name": v.get("name"), "category": v.get("category")}
+        except (RecapError, OSError, ValueError) as e:
+            data["voices"][lang] = {"ok": False, "error": str(e)[:160]}
+    data["ok"] = data["voices"].get("ro", {}).get("ok", False)
+    _eleven_cache.update(at=time.time(), data=data)
+    return data
 
 
 def _edge(text: str, lang: str, out: Path) -> str:
@@ -159,21 +220,36 @@ def _edge(text: str, lang: str, out: Path) -> str:
     raise RecapError("edge-tts a trimis un fișier gol")
 
 
-def speak(text: str, lang: str, folder: Path) -> tuple[Path, str, str]:
-    """O replică → mp3. Cache după text și voce: o reîncercare nu mai consumă credite ElevenLabs."""
+def speak(text: str, lang: str, folder: Path) -> tuple[Path, str, str, str | None]:
+    """O replică → mp3 + furnizorul real + vocea + motivul rezervei (dacă ElevenLabs a picat).
+    Cache după furnizor, text și voce: o reîncercare nu mai consumă credite ElevenLabs."""
     provider = tts_provider()
     folder.mkdir(parents=True, exist_ok=True)
-    out = folder / (hashlib.sha1(f"{provider}|{lang}|{text}".encode()).hexdigest()[:16] + ".mp3")
+
+    def path(p: str) -> Path:
+        return folder / (hashlib.sha1(f"{p}|{lang}|{text}".encode()).hexdigest()[:16] + ".mp3")
+
+    out = path(provider)
     if out.exists() and out.stat().st_size > 0:
-        return out, provider, "cache"
+        return out, provider, "cache", None
+    if provider == "elevenlabs":
+        try:
+            return out, provider, _elevenlabs(text, lang, out), None
+        except Exception as e:  # noqa: BLE001 — plasă de siguranță: vocea gratuită, cu motivul păstrat
+            out.unlink(missing_ok=True)
+            reason = str(e)[:200] or type(e).__name__
+            print(f"elevenlabs: {reason}", flush=True)
+            out = path("edge")  # separat, ca vocea de rezervă să nu fie luată din cache drept ElevenLabs
+            if out.exists() and out.stat().st_size > 0:
+                return out, "edge", "cache", reason
+            try:
+                return out, "edge", _edge(text, lang, out), reason
+            except Exception as e2:  # noqa: BLE001
+                raise RecapError(f"Vocea nu a putut fi generată: {reason}; edge: {type(e2).__name__}") from e2
     try:
-        voice = _elevenlabs(text, lang, out) if provider == "elevenlabs" else _edge(text, lang, out)
+        return out, provider, _edge(text, lang, out), None
     except Exception as e:  # noqa: BLE001
-        if provider == "elevenlabs":  # plasă de siguranță: vocea gratuită
-            print(f"elevenlabs: {e}", flush=True)
-            return out, "edge", _edge(text, lang, out)
         raise RecapError(f"Vocea nu a putut fi generată: {type(e).__name__}: {str(e)[:120]}") from e
-    return out, provider, voice
 
 
 def audio_len(path: Path) -> float:

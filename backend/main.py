@@ -23,6 +23,7 @@ import editor
 import media
 import pipeline
 import presets
+import recap
 
 load_dotenv(find_dotenv())
 
@@ -469,8 +470,11 @@ def diagnostics():
             "gemini_model": os.getenv("GEMINI_MODEL", ""),
             "elevenlabs_key": bool(os.getenv("ELEVENLABS_API_KEY")),
             "tts_provider": os.getenv("TTS_PROVIDER", ""),
+            "elevenlabs_voice_ro": bool(os.getenv("ELEVENLABS_VOICE_ID_RO")),
+            "elevenlabs_voice_en": bool(os.getenv("ELEVENLABS_VOICE_ID_EN")),
             "whisper_model": os.getenv("WHISPER_MODEL", ""),
             "frontend_origins": os.getenv("FRONTEND_ORIGINS", ""),
         },
+        "elevenlabs": recap.elevenlabs_status(),
         "recent_projects": [dict(r) for r in recent],
     }

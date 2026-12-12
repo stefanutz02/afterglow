@@ -8,19 +8,19 @@ Uneltele de clipuri existente aleg momentele după ce se *vorbește*. La un conc
 
 Făcut de [Era Innovations](https://erainnovations.ro) la Hackstage.ai 2026.
 
-**Versiunea curentă: 0.17.0** · istoricul complet în `CHANGELOG.md`.
+**Versiunea curentă: 0.17.1** · istoricul complet în `CHANGELOG.md`.
 
-## Screenshot-uri (v0.17.0)
+## Screenshot-uri (v0.17.1)
 
 | Prima pagină | Eveniment + upload |
 |---|---|
-| ![Prima pagină](screenshots/v0.17.0/00-landing.png) | ![Cum alegem momentele](screenshots/v0.17.0/00-landing-cum.png) |
-| ![Ce primești](screenshots/v0.17.0/00-landing-kit.png) | ![Eveniment](screenshots/v0.17.0/01-eveniment.png) |
+| ![Prima pagină](screenshots/v0.17.1/00-landing.png) | ![Cum alegem momentele](screenshots/v0.17.1/00-landing-cum.png) |
+| ![Ce primești](screenshots/v0.17.1/00-landing-kit.png) | ![Eveniment](screenshots/v0.17.1/01-eveniment.png) |
 | **Procesare live** | **Rezultat** |
-| ![Procesare](screenshots/v0.17.0/02-procesare.png) | ![Rezultat](screenshots/v0.17.0/03-rezultat.png) |
+| ![Procesare](screenshots/v0.17.1/02-procesare.png) | ![Rezultat](screenshots/v0.17.1/03-rezultat.png) |
 | **Kit de postare** | **Pe telefon** |
-| ![Kit](screenshots/v0.17.0/04-kit.png) | ![Mobil](screenshots/v0.17.0/05-mobil-rezultat.png) |
-| ![Diagnostic](screenshots/v0.17.0/06-diagnostic.png) | |
+| ![Kit](screenshots/v0.17.1/04-kit.png) | ![Mobil](screenshots/v0.17.1/05-mobil-rezultat.png) |
+| ![Diagnostic](screenshots/v0.17.1/06-diagnostic.png) | |
 
 ## Structura
 
@@ -100,7 +100,7 @@ Prompturile pentru Gemini sunt în `backend/prompts/` (se pot edita fără resta
 
 **Galeria și „Personalizează”** (`frontend/components/EditStyle.tsx`): fiecare preset are o previzualizare reală de 6 s (360×640, sub 400 KB, randată cu pipeline-ul nostru pe proiectul demo) care pornește la hover sau la atingere. Le regenerezi cu `python backend/scripts/render_previews.py <id> <folder> --previews frontend/public/presets` (scrie `.mp4` + coperta `.jpg`). „Personalizează” deschide tot `StyleSpec`-ul presetului, pe grupe (ritm, tranziții, mișcare și viteză, efecte, culoare, text, final); ce schimbi devine `overrides`. Textele goale le scrie AI-ul; descrierea liberă alege doar conținutul. „Salvează ca Presetul meu” ține setările în browser (localStorage) și le pune primul în galerie; proiectul își păstrează oricum stilul. Valorile preseturilor din frontend sunt în `frontend/lib/presets.ts`, generat din `backend/presets.py`; `/diagnostic/` verifică dacă sunt la zi. Modelul se alege cu `GEMINI_MODEL` (implicit `gemini-3.5-flash-lite`).
 
-Recap-ul (F8) e același montaj ca hype reel-ul, cu voice over: Gemini scrie scriptul, vocea vine din edge-tts (`TTS_PROVIDER=edge`, implicit, gratuit) sau ElevenLabs (`TTS_PROVIDER=elevenlabs` + `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID_RO`, `ELEVENLABS_VOICE_ID_EN`; dacă ElevenLabs pică, se folosește edge-tts). Vocile edge se pot schimba cu `EDGE_VOICE_RO` / `EDGE_VOICE_EN`. Subtitrările au timpii din faster-whisper (`WHISPER_MODEL`, implicit `small` pe ≥ 6 nuclee, altfel `base`). Replicile generate se țin în cache, deci o reprocesare nu mai consumă credite ElevenLabs.
+Recap-ul (F8) e același montaj ca hype reel-ul, cu voice over: Gemini scrie scriptul, vocea vine din edge-tts (`TTS_PROVIDER=edge`, implicit, gratuit) sau ElevenLabs (`TTS_PROVIDER=elevenlabs` + `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID_RO`, `ELEVENLABS_VOICE_ID_EN`, opțional `ELEVENLABS_MODEL`, implicit `eleven_multilingual_v2`; dacă ElevenLabs pică, se folosește edge-tts, eticheta video rămâne doar „Made with AI” și motivul apare în `/diagnostic/`). `/api/diagnostics` arată dacă vocile ElevenLabs există, modelul și creditele rămase, fără să consume credite. Vocile edge se pot schimba cu `EDGE_VOICE_RO` / `EDGE_VOICE_EN`. Subtitrările au timpii din faster-whisper (`WHISPER_MODEL`, implicit `small` pe ≥ 6 nuclee, altfel `base`). Replicile generate se țin în cache, deci o reprocesare nu mai consumă credite ElevenLabs.
 
 Variabile în `.env`: `FRONTEND_ORIGINS` (domeniile frontend-ului, separate prin virgulă, pentru CORS), `DATA_DIR`, plus cheile pentru Gemini și ElevenLabs.
 

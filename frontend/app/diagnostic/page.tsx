@@ -372,6 +372,20 @@ export default function DiagnosticPage() {
             <Row k={t.diag.geminiModel} v={diag ? String(diag.config.gemini_model || t.diag.unset) : "–"} />
             <Row k={t.diag.elevenKey} v={diag ? (diag.config.elevenlabs_key ? t.diag.yes : t.diag.no) : "–"} good={diag ? !!diag.config.elevenlabs_key : undefined} />
             <Row k={t.diag.tts} v={diag ? String(diag.config.tts_provider || t.diag.unset) : "–"} />
+            {diag?.config.elevenlabs_key && diag.elevenlabs && (
+              <>
+                {(["ro", "en"] as const).map((l) => {
+                  const v = diag.elevenlabs?.voices?.[l];
+                  return <Row key={l} k={t.diag.elevenVoice(l.toUpperCase())} v={v ? (v.ok ? `${v.name} · ${v.category}` : v.error) : "–"} good={v ? v.ok : undefined} />;
+                })}
+                <Row
+                  k={t.diag.elevenCredits}
+                  v={diag.elevenlabs.limit ? `${(diag.elevenlabs.limit - (diag.elevenlabs.used ?? 0)).toLocaleString("ro")} / ${diag.elevenlabs.limit.toLocaleString("ro")} · ${diag.elevenlabs.tier}` : diag.elevenlabs.subscription_error || "–"}
+                  good={diag.elevenlabs.limit ? diag.elevenlabs.limit - (diag.elevenlabs.used ?? 0) > 1500 : undefined}
+                />
+                <Row k={t.diag.elevenModel} v={diag.elevenlabs.model ?? "–"} />
+              </>
+            )}
             <Row k={t.diag.whisper} v={diag ? String(diag.config.whisper_model || t.diag.unset) : "–"} />
           </dl>
         </Item>
@@ -626,8 +640,14 @@ function RecapView({ projectId, recap }: { projectId: string; recap: Recap }) {
         <p className="num mt-1 text-[0.78rem] text-muted">
           {recap.real_duration} s · script {recap.script.source}
           {recap.script.error ? ` (${recap.script.error})` : ""} · {recap.tts.provider} {recap.tts.voices.join(", ")}
+          {recap.tts.model ? ` · ${recap.tts.model}` : ""}
           {recap.tts.speed > 1 ? ` · ${recap.tts.speed}×` : ""} · whisper {recap.whisper} · {recap.words_source} · {mb(recap.bytes)} · {recap.seconds} s
         </p>
+        {recap.tts.fallback && (
+          <p className="mt-1 text-[0.78rem] text-amber">
+            {t.diag.ttsFallback}: {recap.tts.fallback}
+          </p>
+        )}
         <ol className="mt-3 space-y-1 text-[0.82rem]">
           {recap.lines.map((l) => (
             <li key={l.start} className="grid grid-cols-[5.6rem_1fr] gap-2">

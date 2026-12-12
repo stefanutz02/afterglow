@@ -419,10 +419,11 @@ def render_recap(project_id: str, results: dict) -> None:
     lines = script["variants"][script["chosen"]]["lines"]
 
     progress.set(0.15, "voce")
-    files, providers, voices = [], set(), set()
+    files, providers, voices, fallback = [], set(), set(), None
     for line in lines:
         try:
-            f, provider, voice = recap.speak(line["text"], lang, work / "tts")
+            f, provider, voice, why = recap.speak(line["text"], lang, work / "tts")
+            fallback = fallback or why
         except recap.RecapError as e:
             print(f"tts {project_id}: {e}", flush=True)
             raise StepError("Serviciul de voce nu răspunde acum. Hype reel-ul e gata; apasă „Încearcă din nou” pentru recap.") from e
@@ -450,7 +451,9 @@ def render_recap(project_id: str, results: dict) -> None:
         heard = []
         words, words_source = recap.align(lines, starts, lens, [])
 
-    label = "Made with AI · voce elevenlabs.io" if "elevenlabs" in providers else "Made with AI"
+    # atribuirea ElevenLabs doar dacă toată vocea e de la ei (la o rezervă parțială, vocile s-ar amesteca)
+    eleven = providers == {"elevenlabs"}
+    label = "Made with AI · voce elevenlabs.io" if eleven else "Made with AI"
     ass = work / "recap.ass"
     card_line = (rp.get("card") or {}).get("line") or CARD_LINE[lang]
     # subtitrările în fontul editului; textele editorului rămân doar în reel (aici vorbește vocea)
@@ -476,7 +479,7 @@ def render_recap(project_id: str, results: dict) -> None:
         "words": words,
         "words_source": words_source,
         "heard": " ".join(w["text"] for w in heard),
-        "tts": {"provider": "elevenlabs" if "elevenlabs" in providers else "edge", "voices": sorted(voices), "speed": round(speed, 3)},
+        "tts": {"provider": "elevenlabs" if eleven else "edge", "voices": sorted(voices), "speed": round(speed, 3), "model": recap.eleven_model() if eleven else None, "fallback": fallback},
         "whisper": recap.whisper_model_name(),
         "width": info["width"],
         "height": info["height"],
