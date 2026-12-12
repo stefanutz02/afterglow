@@ -4,7 +4,7 @@ import { Icon } from "./Icon";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Anton, Archivo_Black, Bebas_Neue, Bricolage_Grotesque, Caveat_Brush, Inter, Montserrat, Playfair_Display, Space_Grotesk } from "next/font/google";
 import { useLang } from "@/lib/i18n";
-import { FONT_IDS, GRADE_IDS, PRESET_IDS, PRESET_NAMES, projectFile, quickPreview, type EditStyle, type PresetId, type QuickPreview, type StyleOverrides } from "@/lib/api";
+import { FONT_IDS, GRADE_IDS, LENGTH_OPTIONS, PRESET_IDS, PRESET_NAMES, projectFile, quickPreview, type EditStyle, type PresetId, type QuickPreview, type StyleOverrides } from "@/lib/api";
 import { PRESET_SPECS, type StyleSpec } from "@/lib/presets";
 
 // aceleași 9 fonturi ca pe server (backend/fonts), ca previzualizarea să arate ca în video
@@ -341,11 +341,13 @@ function Preview({ projectId, style }: { projectId: string; style: EditStyle }) 
 
 /** Stilul editului: galeria de preseturi (cu previzualizări reale), descrierea pentru conținut, „Personalizează”,
  *  iar pe un proiect deja analizat și „Previzualizare rapidă”. */
-export function EditStyleForm({ value, onChange, projectId, currentTexts }: {
+export function EditStyleForm({ value, onChange, projectId, currentTexts, maxClip }: {
   value: EditStyle;
   onChange: (v: EditStyle) => void;
   projectId?: string;
   currentTexts?: { texts: string[]; endLine: string };
+  /** durata celui mai lung clip: reel-ul nu poate fi mai lung (o singură pistă audio) */
+  maxClip?: number;
 }) {
   const { t } = useLang();
   const s = t.style;
@@ -398,6 +400,34 @@ export function EditStyleForm({ value, onChange, projectId, currentTexts }: {
           ))}
         </span>
         <span className="text-[0.78rem] text-muted">{s.briefHint}</span>
+      </label>
+
+      <div className="grid gap-2">
+        <span className="text-[0.9rem] text-muted">{s.length}</span>
+        <span className="flex flex-wrap gap-2">
+          {LENGTH_OPTIONS.map((n) => {
+            const tooLong = !!maxClip && n > 0 && n > Math.ceil(maxClip) + 0.5;
+            return (
+              <Chip key={n} on={(value.length ?? 0) === n} onClick={() => !tooLong && onChange({ ...value, length: n })}>
+                <span className={tooLong ? "opacity-40" : ""}>{n ? `${n} s` : s.lengthAuto}</span>
+              </Chip>
+            );
+          })}
+        </span>
+        <span className="text-[0.78rem] text-muted">{maxClip ? s.lengthHint(Math.floor(maxClip)) : s.lengthHintNoClips}</span>
+      </div>
+
+      <label className="flex items-start gap-3">
+        <input
+          type="checkbox"
+          className="mt-1 h-4 w-4 accent-[#FFB547]"
+          checked={value.ai_label !== false}
+          onChange={(e) => onChange({ ...value, ai_label: e.target.checked })}
+        />
+        <span className="grid gap-0.5">
+          <span className="text-[0.92rem]">{s.label}</span>
+          <span className="text-[0.78rem] text-muted">{s.labelHint}</span>
+        </span>
       </label>
 
       <div className="grid gap-4">

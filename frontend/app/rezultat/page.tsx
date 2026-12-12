@@ -81,7 +81,7 @@ export default function ResultPage() {
         </Item>
 
         <div className="grid content-start gap-6">
-          {project && a?.edit && !demo && <RedoPanel projectId={project.id} edit={a.edit} initial={project.edit_style} onDone={() => load(project.id)} />}
+          {project && a?.edit && !demo && <RedoPanel projectId={project.id} edit={a.edit} initial={project.edit_style} onDone={() => load(project.id)} maxClip={Math.max(0, ...project.clips.map((c) => c.duration))} />}
           {demo && a?.edit && (
             <Item className="glass rounded-[28px] p-6 sm:p-8">
               <p className="kicker">
@@ -162,7 +162,7 @@ export default function ResultPage() {
 }
 
 /** Ideea editorului AI și „Editează din nou”: alt stil, același material, fără reanaliză. */
-function RedoPanel({ projectId, edit, initial, onDone }: { projectId: string; edit: NonNullable<Analysis["edit"]>; initial?: EditStyle; onDone: () => void }) {
+function RedoPanel({ projectId, edit, initial, onDone, maxClip }: { projectId: string; edit: NonNullable<Analysis["edit"]>; initial?: EditStyle; onDone: () => void; maxClip?: number }) {
   const { t } = useLang();
   const [open, setOpen] = useState(false);
   // stilul salvat (formă nouă: preset + overrides); proiectele vechi pornesc de la „AI alege”
@@ -217,6 +217,7 @@ function RedoPanel({ projectId, edit, initial, onDone }: { projectId: string; ed
             value={style}
             onChange={setStyle}
             projectId={projectId}
+            maxClip={maxClip}
             currentTexts={{ texts: edit.texts.map((x) => x.text), endLine: edit.card?.line ?? "" }}
           />
           <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center">

@@ -393,7 +393,7 @@ export default function EventPage() {
           <h2 className="title text-[1.35rem]">{t.style.title}</h2>
           <p className="mt-2 max-w-[62ch] text-[0.92rem] text-muted">{t.style.hint}</p>
           <div className="mt-6">
-            <EditStyleForm value={form.style} onChange={(v) => setForm({ ...form, style: v })} />
+            <EditStyleForm value={form.style} onChange={(v) => setForm({ ...form, style: v })} maxClip={clips.length ? Math.max(...clips.map((c) => c.duration || 0)) : undefined} />
           </div>
         </Item>
       </Stagger>
