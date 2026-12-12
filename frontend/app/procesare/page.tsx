@@ -34,24 +34,36 @@ export default function ProcessingPage() {
   const [status, setStatus] = useState<Status | null>(null);
   const [sim, setSim] = useState(0); // 0–1 din partea simulată
   const [retry, setRetry] = useState(0);
+  const [offline, setOffline] = useState(false);
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
 
   // Polling la 1 s cât timp serverul lucrează; un proiect urcat dar nepornit e pornit de aici.
+  // O cerere picată (Wi-Fi-ul sălii, restart de server) nu oprește urmărirea: reîncercăm ~1 minut.
   useEffect(() => {
     if (!real) return;
     let stop = false;
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
     (async () => {
-      try {
-        let s = await getStatus(project.id);
-        if (s.status === "uploaded" || retry) s = await startProcessing(project.id);
-        while (!stop) {
+      let failures = 0;
+      let s: Status | null = null;
+      while (!stop) {
+        try {
+          s = await getStatus(project.id);
+          // pornim doar ce nu rulează deja: „Încearcă din nou” nu repornește o procesare în curs
+          if (s.status === "uploaded" || (retry && s.status === "error")) s = await startProcessing(project.id);
+          failures = 0;
+          setOffline(false);
           setStatus(s);
           if (s.status !== "queued" && s.status !== "processing") break;
-          await new Promise((r) => setTimeout(r, 1000));
-          s = await getStatus(project.id);
+        } catch {
+          failures += 1;
+          setOffline(true);
+          if (failures >= 30) {
+            setStatus((p) => ({ status: "error", step: p?.step ?? "", steps: p?.steps ?? [], progress: 0, message: "", error: t.processing.lost, elapsed_s: 0, queue: 0 }));
+            break;
+          }
         }
-      } catch {
-        if (!stop) setStatus((s) => ({ status: "error", step: s?.step ?? "", steps: s?.steps ?? [], progress: 0, message: "", error: t.event.saveError, elapsed_s: 0, queue: 0 }));
+        await wait(failures ? 2000 : 1000);
       }
     })();
     return () => {
@@ -148,6 +160,12 @@ export default function ProcessingPage() {
           {failed ? "" : done ? t.processing.done : t.processing.left(remaining >= 60 ? `${Math.floor(remaining / 60)} min ${remaining % 60} s` : `${remaining} s`)}
         </p>
       </div>
+
+      {offline && !failed && (
+        <p role="status" className="mt-6 text-sm text-amber">
+          {t.processing.reconnecting}
+        </p>
+      )}
 
       {failed && (
         <div role="alert" className="mt-8 flex flex-col gap-4 rounded-[20px] border border-coral/50 bg-coral/10 px-6 py-5 sm:flex-row sm:items-center sm:justify-between">

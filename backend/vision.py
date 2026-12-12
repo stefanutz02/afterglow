@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field, TypeAdapter
 PROMPTS = Path(__file__).parent / "prompts"
 BATCH = 6  # cadre pe cerere
 RETRIES = 3
+TIMEOUT_MS = 60_000  # o cerere blocată nu ține procesarea în loc
 
 Tag = Literal["fireworks", "confetti", "lights", "crowd", "hands_up", "artist"]
 
@@ -42,7 +43,7 @@ def gemini_batch(paths: list[Path]) -> list[FrameScore]:
     from google import genai
     from google.genai import errors, types
 
-    client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+    client = genai.Client(api_key=os.environ["GEMINI_API_KEY"], http_options=types.HttpOptions(timeout=TIMEOUT_MS))
     contents: list = [(PROMPTS / "vision.md").read_text()]  # citit la fiecare rulare: Riki îl poate schimba fără restart
     for i, path in enumerate(paths, 1):
         contents += [f"Cadrul {i}:", types.Part.from_bytes(data=path.read_bytes(), mime_type="image/jpeg")]
@@ -66,6 +67,11 @@ def gemini_batch(paths: list[Path]) -> list[FrameScore]:
             if attempt < RETRIES - 1:
                 continue
             raise VisionError(f"Răspuns invalid de la Gemini: {str(e)[:160]}") from e
+        except Exception as e:  # noqa: BLE001 — rețea: conexiune închisă, timeout, DNS (vin din httpx, nu din API)
+            if attempt < RETRIES - 1:
+                time.sleep(4 * (attempt + 1))
+                continue
+            raise VisionError(f"Gemini nu răspunde (rețea): {type(e).__name__}: {str(e)[:120]}") from e
     raise VisionError("Gemini nu a răspuns")
 
 

@@ -101,6 +101,8 @@ const ro = {
     failed: "Procesarea s-a oprit",
     retry: "Încearcă din nou",
     localScore: "scor local",
+    reconnecting: "Conexiunea cu serverul s-a întrerupt. Reîncerc… (procesarea continuă pe server)",
+    lost: "Nu mai primim răspuns de la server de un minut. Verifică internetul, apoi apasă „Încearcă din nou”: reluăm de unde a rămas.",
   },
   result: {
     ready: (t: string) => `Gata în ${t}`,
@@ -339,6 +341,8 @@ const en: Dict = {
     failed: "Processing stopped",
     retry: "Try again",
     localScore: "local score",
+    reconnecting: "Lost the connection to the server. Retrying… (processing continues on the server)",
+    lost: "No answer from the server for a minute. Check your connection, then press “Try again”: we pick up where it left off.",
   },
   result: {
     ready: (t: string) => `Ready in ${t}`,

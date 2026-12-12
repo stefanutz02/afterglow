@@ -23,7 +23,7 @@ import pipeline
 
 load_dotenv(find_dotenv())
 
-VERSION = "0.9.0"
+VERSION = "0.9.1"
 STARTED = time.time()
 
 MAX_CLIPS = 10
