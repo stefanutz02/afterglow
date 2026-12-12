@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 load_dotenv(find_dotenv())
 
-VERSION = "0.2.1"
+VERSION = "0.2.2"
 STARTED = time.time()
 
 app = FastAPI(title="Afterglow API", version=VERSION, docs_url="/api/docs", openapi_url="/api/openapi.json")

@@ -8,17 +8,17 @@ Uneltele de clipuri existente aleg momentele după ce se *vorbește*. La un conc
 
 Făcut de [Era Innovations](https://erainnovations.ro) la Hackstage.ai 2026.
 
-**Versiunea curentă: 0.2.1** · istoricul complet în `CHANGELOG.md`.
+**Versiunea curentă: 0.2.2** · istoricul complet în `CHANGELOG.md`.
 
-## Screenshot-uri (v0.2.1)
+## Screenshot-uri (v0.2.2)
 
 | Prima pagină | Eveniment + upload |
 |---|---|
-| ![Prima pagină](screenshots/v0.2.1/00-landing.png) | ![Eveniment](screenshots/v0.2.1/01-eveniment.png) |
+| ![Prima pagină](screenshots/v0.2.2/00-landing.png) | ![Eveniment](screenshots/v0.2.2/01-eveniment.png) |
 | **Procesare live** | **Rezultat** |
-| ![Procesare](screenshots/v0.2.1/02-procesare.png) | ![Rezultat](screenshots/v0.2.1/03-rezultat.png) |
+| ![Procesare](screenshots/v0.2.2/02-procesare.png) | ![Rezultat](screenshots/v0.2.2/03-rezultat.png) |
 | **Kit de postare** | **Pe telefon** |
-| ![Kit](screenshots/v0.2.1/04-kit.png) | ![Mobil](screenshots/v0.2.1/05-mobil-rezultat.png) |
+| ![Kit](screenshots/v0.2.2/04-kit.png) | ![Mobil](screenshots/v0.2.2/05-mobil-rezultat.png) |
 
 ## Structura
 
@@ -64,21 +64,21 @@ Le pune în `screenshots/v<versiune>/` (folderul nu intră în repo). Folosește
 ```bash
 cd backend
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-.venv/bin/uvicorn main:app --reload --port 8000   # GET /api/health
+.venv/bin/uvicorn main:app --reload --port 8710   # GET /api/health
 ```
 
 Variabile în `.env`: `FRONTEND_ORIGINS` (domeniile frontend-ului, separate prin virgulă, pentru CORS), `DATA_DIR`, plus cheile pentru Gemini și ElevenLabs.
 
 ### Pe server (Contabo, Ubuntu)
 
-Public la `https://api-afterglow.erainnovations.ro` (înregistrare `A` spre server). nginx face reverse proxy (`backend/nginx.conf`, certificat Let's Encrypt prin certbot) spre uvicorn pe `127.0.0.1:8000`, pornit cu pm2 sub numele `api`. Codul e în `/srv/afterglow/app`, mediul Python în `/srv/afterglow/venv`, cheile în `/srv/afterglow/.env`.
+Public la `https://api-afterglow.erainnovations.ro` (înregistrare `A` spre server). nginx face reverse proxy (`backend/nginx.conf`, certificat Let's Encrypt prin certbot) spre uvicorn pe `127.0.0.1:8710` (portul 8000 e ocupat de alt site), pornit cu pm2 sub numele `afterglow-api`. Codul e în `/srv/afterglow/app`, mediul Python în `/srv/afterglow/venv`, cheile în `/srv/afterglow/.env`.
 
 Update după un push:
 
 ```bash
 cd /srv/afterglow/app && git pull
 uv pip install --python /srv/afterglow/venv/bin/python -r backend/requirements.txt
-pm2 restart api
+pm2 restart afterglow-api
 curl -s https://api-afterglow.erainnovations.ro/api/health
 ```
 
