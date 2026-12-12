@@ -1,0 +1,12 @@
+# /etc/caddy/Caddyfile pe serverul Contabo. HTTPS automat (Let's Encrypt).
+# Frontend-ul e pe DirectAdmin, deci serverul servește doar API-ul.
+api-afterglow.erainnovations.ro {
+	encode gzip
+
+	# upload-uri de până la 10 clipuri x 60 s
+	request_body {
+		max_size 1GB
+	}
+
+	reverse_proxy 127.0.0.1:8000
+}

@@ -1,1 +1,99 @@
-# afterglow
+# Afterglow
+
+**Concertul s-a terminat. Content-ul abia începe.**
+
+Organizatorul urcă 3–10 clipuri filmate cu telefonul la concert, iar Afterglow scoate în câteva minute un kit de promovare pe o săptămână: hype reel tăiat pe beat, recap cu voce și subtitrări, texte pentru TikTok, Instagram Reels și YouTube Shorts și un calendar de postare pe 7 zile.
+
+Uneltele de clipuri existente aleg momentele după ce se *vorbește*. La un concert aproape nu se vorbește. Afterglow alege după **energia muzicii și a publicului** (beat-uri, volum, drop-uri, plus lumini, artificii și mâini sus în imagine), **taie pe beat** și **arată de ce** a ales fiecare moment, pe curba de energie.
+
+Făcut de [Era Innovations](https://erainnovations.ro) la Hackstage.ai 2026.
+
+**Versiunea curentă: 0.2.0** · istoricul complet în `CHANGELOG.md`.
+
+## Screenshot-uri (v0.2.0)
+
+| Prima pagină | Eveniment + upload |
+|---|---|
+| ![Prima pagină](screenshots/v0.2.0/00-landing.png) | ![Eveniment](screenshots/v0.2.0/01-eveniment.png) |
+| **Procesare live** | **Rezultat** |
+| ![Procesare](screenshots/v0.2.0/02-procesare.png) | ![Rezultat](screenshots/v0.2.0/03-rezultat.png) |
+| **Kit de postare** | **Pe telefon** |
+| ![Kit](screenshots/v0.2.0/04-kit.png) | ![Mobil](screenshots/v0.2.0/05-mobil-rezultat.png) |
+
+## Structura
+
+```
+frontend/   Next.js 16 (export static), Tailwind 4, Motion. Interfață RO / EN.
+backend/    FastAPI. Toate rutele încep cu /api/.
+```
+
+Frontend-ul e un site static (HTML/CSS/JS) găzduit pe DirectAdmin. Backend-ul rulează separat pe serverul Contabo (`https://api-afterglow.erainnovations.ro/api/...`); frontend-ul îl găsește prin `NEXT_PUBLIC_API_URL`.
+
+Deocamdată ecranele merg pe proiectul demo HACKSTAGE, iar procesarea e simulată. API-ul e pornit (`/api/health`); legarea ecranelor la el vine în versiunile următoare.
+
+## Frontend
+
+```bash
+cd frontend
+npm install
+npm run dev          # http://localhost:3000
+npm run build        # site-ul static în frontend/out/
+```
+
+Link-uri utile pentru demo:
+
+- `/eveniment/#demo` încarcă direct clipurile demo.
+- `?lang=en` la orice pagină deschide varianta în engleză.
+
+### Publicare pe DirectAdmin
+
+1. `bash frontend/scripts/zip.sh` face build-ul și scoate `zips/afterglow-frontend-v<versiune>.zip` (opțional, cu `NEXT_PUBLIC_API_URL` setat în `frontend/.env.local`, vezi `.env.example`). Folderul `zips/` nu intră în repo.
+2. În DirectAdmin → File Manager → `public_html/`: urci zip-ul, apoi **Extract** direct acolo (zip-ul conține fișierele site-ului, inclusiv `.htaccess`, fără un folder în plus).
+3. Ștergi zip-ul din `public_html/` și verifici prima pagină, `/eveniment/` și `/rezultat/`.
+
+### Screenshot-uri
+
+```bash
+cd frontend && npm run build && bash scripts/screenshots.sh
+```
+
+Le pune în `screenshots/v<versiune>/` (folderul nu intră în repo). Folosește Google Chrome în mod headless.
+
+## Backend
+
+```bash
+cd backend
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/uvicorn main:app --reload --port 8000   # GET /api/health
+```
+
+Variabile în `.env`: `FRONTEND_ORIGINS` (domeniile frontend-ului, separate prin virgulă, pentru CORS), `DATA_DIR`, plus cheile pentru Gemini și ElevenLabs.
+
+### Pe server (Contabo, Ubuntu)
+
+Public la `https://api-afterglow.erainnovations.ro` (înregistrare `A` spre server). Caddy face HTTPS și reverse proxy (`backend/Caddyfile`) spre uvicorn pe `127.0.0.1:8000`, pornit cu pm2 sub numele `api`. Codul e în `/srv/afterglow/app`, mediul Python în `/srv/afterglow/venv`, cheile în `/srv/afterglow/.env`.
+
+Update după un push:
+
+```bash
+cd /srv/afterglow/app && git pull
+uv pip install --python /srv/afterglow/venv/bin/python -r backend/requirements.txt
+pm2 restart api
+curl -s https://api-afterglow.erainnovations.ro/api/health
+```
+
+Dacă s-a schimbat `backend/Caddyfile`: `cp backend/Caddyfile /etc/caddy/Caddyfile && systemctl reload caddy`.
+
+## Versiuni
+
+`MAJOR.MINOR.PATCH`: MINOR pentru un lot de funcții noi, PATCH pentru reparații, `1.0.0` = versiunea predată.
+
+**La fiecare versiune nouă se actualizează obligatoriu `CHANGELOG.md` și `README.md`** (versiunea curentă, screenshot-urile, instrucțiunile care s-au schimbat), iar `version` din `frontend/package.json` crește odată cu ele.
+
+## Unelte AI și open-source
+
+Claude Code (scrierea codului), Gemini API (analiza cadrelor, scripturi, texte), ElevenLabs (voce, elevenlabs.io), edge-tts, faster-whisper, librosa, FFmpeg, Next.js, Tailwind CSS, Motion, FastAPI. Fotografiile demo sunt de pe Unsplash. Conținutul generat cu AI e etichetat „Made with AI” pe video și „Generat cu AI” în interfață.
+
+## Echipa: Era Innovations
+
+Stefan (dezvoltare), Riki (produs, testare, conținut), Vlad (pitch, business).

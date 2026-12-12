@@ -1,0 +1,216 @@
+@import "tailwindcss";
+
+@theme {
+  --color-bg: #0c0907;
+  --color-panel: #1a1411;
+  --color-ink: #f7efe8;
+  --color-muted: #a79a90;
+  --color-amber: #ffb547;
+  --color-coral: #ff5a36;
+  --color-rose: #ff3d6e;
+  --color-ok: #5bd69a;
+  --color-line: rgb(255 240 225 / 0.09);
+
+  --font-display: var(--font-bricolage), system-ui, sans-serif;
+  --font-serif: var(--font-instrument), Georgia, serif;
+  --font-sans: var(--font-geist), system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html {
+  background: var(--color-bg);
+  color: var(--color-ink);
+  color-scheme: dark;
+}
+body {
+  font-family: var(--font-sans);
+  min-height: 100dvh;
+  -webkit-font-smoothing: antialiased;
+}
+::selection {
+  background: rgb(255 181 71 / 0.35);
+}
+
+/* ---------- Atmosfera: aura caldă în spatele sticlei ---------- */
+.aura {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.aura span {
+  position: absolute;
+  border-radius: 999px;
+  filter: blur(110px);
+  opacity: 0.55;
+  will-change: transform;
+}
+.aura span:nth-child(1) {
+  width: 52vw; height: 52vw; left: -14vw; top: -22vw;
+  background: #a8461a;
+  animation: drift-a 26s ease-in-out infinite alternate;
+}
+.aura span:nth-child(2) {
+  width: 44vw; height: 44vw; right: -12vw; top: -10vw;
+  background: #7a3412;
+  opacity: 0.4;
+  animation: drift-b 30s ease-in-out infinite alternate;
+}
+.aura span:nth-child(3) {
+  width: 46vw; height: 40vw; right: -6vw; bottom: -20vw;
+  background: #8a1f33;
+  opacity: 0.45;
+  animation: drift-c 22s ease-in-out infinite alternate;
+}
+/* granulație fină, ca pe o fotografie de concert */
+.aura::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0.07;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+@keyframes drift-a { to { transform: translate3d(8vw, 6vw, 0) scale(1.08); } }
+@keyframes drift-b { to { transform: translate3d(-10vw, 8vw, 0) scale(0.92); } }
+@keyframes drift-c { to { transform: translate3d(-12vw, -6vw, 0) scale(1.1); } }
+
+/* ---------- Sticlă (niciodată sticlă în sticlă) ---------- */
+.glass {
+  background: rgb(26 20 17 / 0.42);
+  -webkit-backdrop-filter: blur(34px) saturate(190%);
+  backdrop-filter: blur(34px) saturate(190%);
+  border: 1px solid var(--color-line);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.1),
+    0 30px 80px -30px rgb(0 0 0 / 0.6);
+}
+.inset-tint {
+  background: rgb(255 240 225 / 0.04);
+  border: 1px solid var(--color-line);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05);
+}
+
+/* ---------- Tipografie ---------- */
+.display {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 0.98;
+}
+.accent {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  background: linear-gradient(100deg, var(--color-amber), var(--color-coral));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  padding-right: 0.06em; /* italicul iese din cutie */
+}
+.kicker {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+.num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Butoane ---------- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 48px;
+  padding: 0 1.4rem;
+  border-radius: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: transform 220ms var(--ease-out-soft), box-shadow 220ms var(--ease-out-soft), background 220ms;
+}
+.btn:hover { transform: translateY(-2px); }
+.btn:active { transform: scale(0.98); transition-duration: 80ms; }
+.btn:disabled { opacity: 0.45; pointer-events: none; }
+.btn-primary {
+  color: #1a0d05;
+  background: linear-gradient(100deg, var(--color-amber), var(--color-coral));
+  box-shadow: 0 14px 40px -12px rgb(255 90 54 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.35);
+}
+.btn-primary:hover { box-shadow: 0 20px 50px -12px rgb(255 90 54 / 0.7), inset 0 1px 0 rgb(255 255 255 / 0.35); }
+.btn-ghost {
+  color: var(--color-ink);
+  background: rgb(26 20 17 / 0.5);
+  border: 1px solid rgb(255 240 225 / 0.12);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.07);
+}
+.btn-ghost:hover { background: rgb(40 31 26 / 0.7); }
+.btn .arrow { transition: transform 220ms var(--ease-out-soft); }
+.btn:hover .arrow { transform: translateX(3px); }
+
+/* Pastile mono pentru etichetele AI */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  height: 26px;
+  padding: 0 0.7rem;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  background: rgb(12 9 7 / 0.65);
+  border: 1px solid rgb(255 240 225 / 0.14);
+  color: var(--color-ink);
+}
+.chip-hot { color: var(--color-amber); border-color: rgb(255 90 54 / 0.45); }
+
+.field {
+  width: 100%;
+  height: 52px;
+  padding: 0 1rem;
+  border-radius: 12px;
+  background: rgb(255 240 225 / 0.04);
+  border: 1px solid var(--color-line);
+  color: var(--color-ink);
+  outline: none;
+  transition: border-color 200ms, background 200ms, box-shadow 200ms;
+}
+.field::placeholder { color: rgb(167 154 144 / 0.6); }
+.field:focus {
+  border-color: rgb(255 181 71 / 0.55);
+  background: rgb(255 240 225 / 0.06);
+  box-shadow: 0 0 0 4px rgb(255 181 71 / 0.1);
+}
+
+:focus-visible { outline: 2px solid var(--color-amber); outline-offset: 3px; border-radius: 6px; }
+
+/* fotografie care se mărește ușor în cadru la hover */
+.zoom img { transition: transform 700ms var(--ease-out-soft); }
+.zoom:hover img { transform: scale(1.03); }
+
+/* punctele aprinse de pe curba de energie */
+@keyframes glow-pulse {
+  0%, 100% { opacity: 0.35; transform: scale(1); }
+  50% { opacity: 0.7; transform: scale(1.35); }
+}
+.glow-pulse { transform-box: fill-box; transform-origin: center; animation: glow-pulse 2.8s ease-in-out infinite; }
+
+@keyframes spin { to { transform: rotate(360deg); } }
+.spin { animation: spin 0.9s linear infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .aura span, .glow-pulse, .spin { animation: none; }
+  .btn, .zoom img { transition: none; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass { background: var(--color-panel); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}

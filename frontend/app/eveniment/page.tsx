@@ -1,0 +1,272 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { AnimatePresence, motion } from "motion/react";
+import { useLang, Rich } from "@/lib/i18n";
+import { useEvent, type Clip, type EventForm } from "@/lib/event";
+import { clips as demoClips, fmt } from "@/lib/demo";
+import { Segmented } from "@/components/Segmented";
+import { Stagger, Item } from "@/components/Stagger";
+
+const MAX_CLIPS = 10;
+const MAX_SECONDS = 60;
+
+/** Citește durata și scoate un cadru ca thumbnail, direct în browser. */
+function readClip(file: File): Promise<Clip> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const video = document.createElement("video");
+    video.preload = "metadata";
+    video.muted = true;
+    video.playsInline = true;
+    video.src = url;
+    video.onloadedmetadata = () => {
+      video.currentTime = Math.min(1, video.duration / 3);
+    };
+    video.onseeked = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 480;
+      canvas.height = Math.round((480 * video.videoHeight) / video.videoWidth) || 270;
+      canvas.getContext("2d")?.drawImage(video, 0, 0, canvas.width, canvas.height);
+      resolve({ id: crypto.randomUUID(), name: file.name, duration: video.duration, thumb: canvas.toDataURL("image/jpeg", 0.7), file });
+      URL.revokeObjectURL(url);
+    };
+    video.onerror = () => reject(new Error(file.name));
+  });
+}
+
+export default function EventPage() {
+  const { t } = useLang();
+  const { form, setForm, clips, setClips } = useEvent();
+  const router = useRouter();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
+  const [errors, setErrors] = useState<string[]>([]);
+
+  const set = <K extends keyof EventForm>(k: K, v: EventForm[K]) => setForm({ ...form, [k]: v });
+
+  async function addFiles(files: FileList | File[]) {
+    const errs: string[] = [];
+    const room = MAX_CLIPS - clips.length;
+    const ok = Array.from(files).filter((f) => {
+      if (!/\.(mp4|mov)$/i.test(f.name)) {
+        errs.push(t.event.badType(f.name));
+        return false;
+      }
+      return true;
+    });
+    const read = await Promise.allSettled(ok.slice(0, room).map(readClip));
+    const added: Clip[] = [];
+    read.forEach((r, i) => {
+      if (r.status === "rejected") errs.push(t.event.badType(ok[i].name));
+      else if (r.value.duration > MAX_SECONDS + 0.5) errs.push(t.event.tooLong(r.value.name));
+      else added.push(r.value);
+    });
+    setErrors(errs);
+    setClips((c) => [...c, ...added]);
+  }
+
+  function loadDemo() {
+    setForm({ ...form, name: form.name || "HACKSTAGE 2026 · Ziua 1", artist: form.artist || "Global Records", date: form.date || "12.12.2026", city: form.city || "București · HALO Events", tickets: form.tickets || "hackstage.ai/2027" });
+    setClips(() => demoClips.map((c) => ({ id: c.name, name: c.name, duration: c.duration, thumb: c.img })));
+    setErrors([]);
+  }
+
+  // /eveniment/#demo încarcă direct proiectul demo (plasă de siguranță la pitch)
+  useEffect(() => {
+    if (location.hash === "#demo" && clips.length === 0) loadDemo();
+  }, []);
+
+  const total = clips.reduce((s, c) => s + c.duration, 0);
+  const estimate = Math.max(1, Math.round(total / 90));
+  const left = MAX_CLIPS - clips.length;
+
+  return (
+    <div className="pt-12 pb-6 sm:pt-16">
+      <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
+        <div>
+          <p className="kicker">{t.event.kicker}</p>
+          <h1 className="display mt-4 text-[clamp(2.2rem,4.4vw,3.6rem)]">
+            <Rich text={t.event.title} />
+          </h1>
+        </div>
+        <ol className="kicker hidden shrink-0 items-center gap-3 pb-3 text-[0.7rem] xl:flex">
+          {t.event.steps.map((s, i) => (
+            <li key={s} className="flex items-center gap-3">
+              {i > 0 && <span className="h-px w-8 bg-line" />}
+              <span className={i < 2 ? "text-ink" : ""}>
+                0{i + 1} {s}
+              </span>
+            </li>
+          ))}
+        </ol>
+      </div>
+
+      <Stagger className="mt-10 grid gap-6 lg:grid-cols-[minmax(0,0.42fr)_minmax(0,1fr)]">
+        <Item className="glass rounded-[28px] p-6 sm:p-9">
+          <h2 className="font-[family-name:var(--font-display)] text-xl font-semibold">{t.event.about}</h2>
+          <div className="mt-6 grid gap-5">
+            <Field label={t.event.name}>
+              <input className="field" value={form.name} onChange={(e) => set("name", e.target.value)} placeholder="HACKSTAGE 2026 · Ziua 1" />
+            </Field>
+            <div className="grid grid-cols-[1.4fr_1fr] gap-4">
+              <Field label={t.event.artist}>
+                <input className="field" value={form.artist} onChange={(e) => set("artist", e.target.value)} placeholder="Global Records" />
+              </Field>
+              <Field label={t.event.date}>
+                <input className="field" value={form.date} onChange={(e) => set("date", e.target.value)} placeholder="12.12.2026" />
+              </Field>
+            </div>
+            <Field label={t.event.city}>
+              <input className="field" value={form.city} onChange={(e) => set("city", e.target.value)} placeholder="București · HALO Events" />
+            </Field>
+            <Field label={t.event.tickets}>
+              <input className="field" value={form.tickets} onChange={(e) => set("tickets", e.target.value)} placeholder="hackstage.ai/2027" />
+            </Field>
+            <Field label={t.event.language} as="div">
+              <Segmented id="language" options={t.event.languages} value={form.language} onChange={(i) => set("language", i as EventForm["language"])} />
+            </Field>
+            <Field label={t.event.tone} as="div">
+              <Segmented id="tone" options={t.event.tones} value={form.tone} onChange={(i) => set("tone", i as EventForm["tone"])} />
+            </Field>
+          </div>
+        </Item>
+
+        <Item className="glass flex flex-col rounded-[28px] p-6 sm:p-9">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="font-[family-name:var(--font-display)] text-xl font-semibold">
+              {t.event.clips} <span className="num ml-1 text-base font-normal text-muted">{clips.length} / {MAX_CLIPS}</span>
+            </h2>
+            <p className="text-sm text-muted">{t.event.clipsHint}</p>
+          </div>
+
+          {clips.length > 0 && (
+            <motion.ul layout className="mt-6 grid grid-cols-2 gap-4 md:grid-cols-3">
+              <AnimatePresence mode="popLayout">
+                {clips.map((c) => (
+                  <motion.li
+                    key={c.id}
+                    layout
+                    initial={{ opacity: 0, scale: 0.94 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.9 }}
+                    transition={{ type: "spring", bounce: 0, visualDuration: 0.35 }}
+                    className="zoom group relative aspect-[16/10] overflow-hidden rounded-[18px] border border-white/10"
+                  >
+                    <img src={c.thumb} alt="" className="absolute inset-0 h-full w-full object-cover" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/5 to-transparent" />
+                    <button
+                      onClick={() => setClips((all) => all.filter((x) => x.id !== c.id))}
+                      aria-label={`${t.event.remove}: ${c.name}`}
+                      className="absolute top-3 right-3 grid h-8 w-8 place-items-center rounded-full bg-black/55 text-sm opacity-80 backdrop-blur transition hover:scale-105 hover:opacity-100"
+                    >
+                      ✕
+                    </button>
+                    <div className="num absolute inset-x-4 bottom-3 flex justify-between text-[0.8rem]">
+                      <span className="truncate pr-2">{c.name}</span>
+                      <span>{fmt(c.duration)}</span>
+                    </div>
+                  </motion.li>
+                ))}
+              </AnimatePresence>
+            </motion.ul>
+          )}
+
+          <motion.div
+            layout
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragging(false);
+              if (left > 0) addFiles(e.dataTransfer.files);
+            }}
+            animate={{ scale: dragging ? 1.01 : 1 }}
+            className={`mt-6 flex flex-1 flex-col items-center justify-center gap-4 rounded-[20px] border border-dashed px-6 py-10 text-center transition-colors sm:flex-row sm:text-left ${dragging ? "border-amber/70 bg-amber/[0.06]" : "border-white/15"} ${clips.length === 0 ? "min-h-[340px]" : ""}`}
+          >
+            <button
+              type="button"
+              disabled={left === 0}
+              onClick={() => inputRef.current?.click()}
+              className="grid h-14 w-14 shrink-0 place-items-center rounded-[16px] border border-coral/40 bg-coral/10 text-xl text-amber transition hover:-translate-y-0.5 hover:bg-coral/20 disabled:opacity-40"
+              aria-label={t.event.dropSub}
+            >
+              <motion.span animate={dragging ? { y: [-2, -6, -2] } : { y: 0 }} transition={{ repeat: dragging ? Infinity : 0, duration: 0.9 }}>
+                ↑
+              </motion.span>
+            </button>
+            <div>
+              <p className="font-[family-name:var(--font-display)] text-lg font-semibold">{left > 0 ? t.event.drop : t.event.full}</p>
+              {left > 0 && (
+                <p className="mt-1 text-muted">
+                  <button type="button" onClick={() => inputRef.current?.click()} className="underline decoration-white/20 underline-offset-4 hover:text-ink">
+                    {t.event.dropSub}
+                  </button>{" "}
+                  · {t.event.left(left)}
+                </p>
+              )}
+              {clips.length === 0 && (
+                <button type="button" onClick={loadDemo} className="mt-3 text-sm text-amber underline decoration-amber/40 underline-offset-4 hover:decoration-amber">
+                  {t.event.useDemo}
+                </button>
+              )}
+            </div>
+            <input
+              ref={inputRef}
+              type="file"
+              multiple
+              accept="video/mp4,video/quicktime,.mp4,.mov"
+              className="hidden"
+              onChange={(e) => {
+                if (e.target.files) addFiles(e.target.files);
+                e.target.value = "";
+              }}
+            />
+          </motion.div>
+
+          <AnimatePresence>
+            {errors.length > 0 && (
+              <motion.ul initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="mt-4 space-y-1 text-sm text-coral" role="alert">
+                {errors.map((e) => (
+                  <li key={e}>{e}</li>
+                ))}
+              </motion.ul>
+            )}
+          </AnimatePresence>
+        </Item>
+      </Stagger>
+
+      <div className="mt-10 flex flex-col gap-8 sm:flex-row sm:items-end sm:justify-between">
+        <dl className="grid grid-cols-3 gap-6 sm:gap-12">
+          {[
+            [fmt(total), t.event.loaded],
+            [`~${estimate} min`, t.event.estimate],
+            [t.event.output, t.event.outputLabel],
+          ].map(([k, v]) => (
+            <div key={v}>
+              <dt className="num text-[clamp(1.1rem,2.2vw,1.9rem)]">{k}</dt>
+              <dd className="mt-1 text-sm text-muted">{v}</dd>
+            </div>
+          ))}
+        </dl>
+        <button onClick={() => router.push("/procesare/")} disabled={clips.length < 3} className="btn btn-primary !min-h-16 px-9 text-lg" title={clips.length < 3 ? t.event.needClips : undefined}>
+          {clips.length < 3 ? t.event.needClips : t.event.submit} <span className="arrow">→</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Field({ label, children, as = "label" }: { label: string; children: React.ReactNode; as?: "label" | "div" }) {
+  const Tag = as;
+  return (
+    <Tag className="grid gap-2">
+      <span className="text-[0.9rem] text-muted">{label}</span>
+      {children}
+    </Tag>
+  );
+}

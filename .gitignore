@@ -1,3 +1,10 @@
+# În repo intră doar frontend/, backend/ și README.md.
+/*
+!/.gitignore
+!/README.md
+!/frontend/
+!/backend/
+
 # secrete
 .env
 .env.*
@@ -13,13 +20,14 @@ __pycache__/
 node_modules/
 .next/
 out/
+*.tsbuildinfo
+next-env.d.ts
 
-# date generate (clipuri, randări) - stau în /srv/afterglow/data pe server
+# date generate (clipuri, randări)
 data/
 projects/
 *.mp4
 *.mov
 *.wav
-!docs/**/*.mp4
 
 .DS_Store

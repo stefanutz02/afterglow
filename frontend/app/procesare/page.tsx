@@ -1,0 +1,163 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { useLang, Rich } from "@/lib/i18n";
+import { useEvent } from "@/lib/event";
+import { BPM, CANDIDATES, DURATION, energy, moments } from "@/lib/demo";
+import { EnergyCurve } from "@/components/EnergyCurve";
+
+// Până vine backend-ul, procesarea e simulată pe proiectul demo.
+// Pragurile (0–1) la care se termină fiecare pas; pasul 3 („caut momentele”) desenează curba.
+const STEP_ENDS = [0.08, 0.3, 0.7, 0.82, 0.93, 1];
+const SIM_SECONDS = 14;
+const REAL_SECONDS = 171; // cât ar dura procesarea reală, pentru estimarea afișată
+
+export default function ProcessingPage() {
+  const { t, lang } = useLang();
+  const { form, clips } = useEvent();
+  const [p, setP] = useState(0);
+
+  useEffect(() => {
+    const id = setInterval(() => setP((v) => Math.min(1, v + 0.25 / SIM_SECONDS)), 250);
+    return () => clearInterval(id);
+  }, []);
+
+  const step = STEP_ENDS.findIndex((end) => p < end);
+  const done = p >= 1;
+  const curveP = Math.min(1, Math.max(0, (p - 0.3) / 0.4));
+  const found = moments.filter((m) => m.t / DURATION <= curveP).sort((a, b) => a.t - b.t);
+  const remaining = Math.ceil((1 - p) * REAL_SECONDS);
+  const clipCount = clips.length || 6;
+
+  const details = [
+    `${clipCount} · 720p · 30 fps`,
+    p > 0.08 ? `412 beat · ${BPM} BPM · 4 drop` : t.processing.steps[1][1],
+    `${Math.round(curveP * CANDIDATES)} / ${CANDIDATES} · ${t.processing.steps[2][1]}`,
+  ];
+
+  return (
+    <div className="pt-12 pb-6 sm:pt-16">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+        <div>
+          <p className="kicker">
+            {form.name || "HACKSTAGE 2026 · Ziua 1"} · {clipCount} {t.event.clips.toLowerCase()}
+          </p>
+          <h1 className="display mt-4 text-[clamp(2.2rem,4.4vw,3.6rem)]">
+            <Rich text={t.processing.title} />
+          </h1>
+        </div>
+        <p className="num pb-2 text-muted" aria-live="polite">
+          {done ? t.processing.done : t.processing.left(remaining >= 60 ? `${Math.floor(remaining / 60)} min ${remaining % 60} s` : `${remaining} s`)}
+        </p>
+      </div>
+
+      <div className="mt-10 grid gap-6 lg:grid-cols-[minmax(0,0.36fr)_minmax(0,1fr)]">
+        <section className="glass rounded-[28px] p-5 sm:p-7">
+          <p className="kicker px-3">{t.processing.stepsLabel}</p>
+          <ol className="mt-4 space-y-1">
+            {t.processing.steps.map(([title, sub], i) => {
+              const state = done || i < step ? "done" : i === step ? "active" : "todo";
+              return (
+                <li key={title} className="relative flex gap-4 rounded-[18px] px-3 py-4">
+                  {state === "active" && (
+                    <motion.span layoutId="active-step" className="inset-tint absolute inset-0 rounded-[18px]" transition={{ type: "spring", bounce: 0, visualDuration: 0.45 }} />
+                  )}
+                  <span className="relative grid h-9 w-9 shrink-0 place-items-center">
+                    {state === "done" ? (
+                      <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: "spring", bounce: 0.35, visualDuration: 0.35 }} className="grid h-9 w-9 place-items-center rounded-full border border-ok/40 bg-ok/10 text-sm text-ok">
+                        ✓
+                      </motion.span>
+                    ) : state === "active" ? (
+                      <span className="spin h-9 w-9 rounded-full border-[3px] border-white/10 border-t-coral border-r-amber" />
+                    ) : (
+                      <span className="num grid h-9 w-9 place-items-center rounded-full border border-white/10 text-sm text-muted">{i + 1}</span>
+                    )}
+                  </span>
+                  <span className="relative">
+                    <span className={`block text-[1.05rem] transition-colors duration-500 ${state === "todo" ? "text-muted" : "text-ink"}`}>{title}</span>
+                    <span className="mt-0.5 block text-sm text-muted">{details[i] ?? sub}</span>
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+
+        <div className="grid gap-6">
+          <section className="glass rounded-[28px] p-6 sm:p-9">
+            <div className="flex flex-col gap-6 xl:flex-row xl:items-start xl:justify-between">
+              <div>
+                <p className="kicker">{t.landing.curve}</p>
+                <h2 className="mt-3 font-[family-name:var(--font-display)] text-xl font-semibold sm:text-2xl">{t.processing.curveTitle}</h2>
+              </div>
+              <dl className="grid grid-cols-3 gap-8">
+                {[
+                  [String(found.length), t.processing.found],
+                  [found.length ? Math.max(...found.map((m) => m.score)).toFixed(1) : "–", t.processing.best],
+                  [p > 0.2 ? String(BPM) : "–", t.processing.bpm],
+                ].map(([k, v]) => (
+                  <div key={v}>
+                    <motion.dt key={k} initial={{ opacity: 0.3, y: -4 }} animate={{ opacity: 1, y: 0 }} className="num text-3xl sm:text-4xl">
+                      {k}
+                    </motion.dt>
+                    <dd className="mt-1 text-sm whitespace-nowrap text-muted">{v}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+            <div className="mt-8">
+              <EnergyCurve data={energy} moments={moments} height={260} progress={curveP} axis />
+            </div>
+          </section>
+
+          <section className="glass rounded-[28px] p-6 sm:p-9">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="font-[family-name:var(--font-display)] text-xl font-semibold">{t.processing.foundTitle}</h2>
+              <p className="text-sm text-muted">{t.processing.scoreHint}</p>
+            </div>
+            <ul className="mt-6 grid grid-cols-2 gap-4 md:grid-cols-4">
+              {found.slice(-4).map((m) => (
+                <motion.li
+                  key={m.id}
+                  layout
+                  initial={{ opacity: 0, scale: 0.92, y: 10 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  transition={{ type: "spring", bounce: 0.15, visualDuration: 0.5 }}
+                  className="relative aspect-[16/10] overflow-hidden rounded-[18px] border border-white/10"
+                >
+                  <img src={m.img} alt="" className="absolute inset-0 h-full w-full object-cover" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/70 to-transparent" />
+                  <span className="chip num absolute top-3 left-3 !text-[0.8rem]">{m.score.toFixed(1)}</span>
+                  <div className="absolute bottom-3 left-3 flex flex-wrap gap-1.5">
+                    {m.tags.map((tag) => (
+                      <span key={tag.en} className="chip chip-hot">{tag[lang]}</span>
+                    ))}
+                  </div>
+                </motion.li>
+              ))}
+              {Array.from({ length: Math.max(0, 4 - found.length) }, (_, i) => (
+                <li key={`empty-${i}`} className="grid aspect-[16/10] place-items-center rounded-[18px] border border-dashed border-white/10 text-sm text-muted/70">
+                  <motion.span animate={{ opacity: [0.4, 1, 0.4] }} transition={{ duration: 2, repeat: Infinity }}>
+                    {t.processing.searching}
+                  </motion.span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
+      </div>
+
+      <AnimatePresence>
+        {done && (
+          <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ type: "spring", bounce: 0, visualDuration: 0.5 }} className="mt-10 flex justify-end">
+            <Link href="/rezultat/" className="btn btn-primary !min-h-16 px-9 text-lg">
+              {t.processing.see} <span className="arrow">→</span>
+            </Link>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
