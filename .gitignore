@@ -1,7 +1,8 @@
-# În repo intră doar frontend/, backend/ și README.md.
+# În repo intră doar frontend/, backend/, README.md și AI_CONVERSATION_HISTORY.md (istoricul conversațiilor cu AI, pentru juriu).
 /*
 !/.gitignore
 !/README.md
+!/AI_CONVERSATION_HISTORY.md
 !/frontend/
 !/backend/
 # capturile din README (doar ele; versiunile rămân locale)
