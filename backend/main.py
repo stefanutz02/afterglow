@@ -640,9 +640,8 @@ def project_analysis(project_id: str) -> dict:
         load_project(conn, project_id)
         busy = conn.execute("SELECT status FROM projects WHERE id = ?", (project_id,)).fetchone()[0] in BUSY
     results = pipeline.read_results(project_id)
-    if "moments" in results and "context" not in results and not busy:  # proiect procesat înainte de v0.23: îl căutăm o dată
-        pipeline.project_info(project_id, results)
-        pipeline.write_results(project_id, results)
+    if "moments" in results and "context" not in results and not busy:  # proiect procesat înainte de v0.23
+        pipeline.backfill_context(project_id)
     return results
 
 

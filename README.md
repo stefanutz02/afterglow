@@ -6,7 +6,7 @@ Afterglow transformă clipurile filmate cu telefonul la un concert sau festival 
 
 **Aplicația live:** https://afterglow.erainnovations.ro  ·  **API:** https://api-afterglow.erainnovations.ro/api/health  ·  **Diagnostic live:** https://afterglow.erainnovations.ro/diagnostic/
 
-Făcut de [Era Innovations](https://erainnovations.ro) la **Hackstage.ai 2026** (12–13 decembrie, HALO Events, București).  ·  Versiunea curentă: **0.23.0**
+Făcut de [Era Innovations](https://erainnovations.ro) la **Hackstage.ai 2026** (12–13 decembrie, HALO Events, București).  ·  Versiunea curentă: **0.23.1**
 
 ![Prima pagină](screenshots/readme/00-landing.jpg)
 

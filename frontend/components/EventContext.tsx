@@ -47,11 +47,11 @@ export function EventContextCard({ projectId, context, about, onChange }: { proj
         {context.vocabulary.length > 0 && <span>{c.words}: <span className="text-ink">{context.vocabulary.join(", ")}</span></span>}
         {context.avoid.length > 0 && <span>{c.avoid}: <span className="text-ink">{context.avoid.join(", ")}</span></span>}
         {context.cta && <span>{c.cta}: <span className="text-ink">„{context.cta}”</span></span>}
-        {context.sources.length > 0 && (
+        {context.sources.some((s) => /^https?:\/\//i.test(s.url)) && (
           <span className="flex flex-wrap gap-x-3">
             {c.sources}:
-            {context.sources.slice(0, 4).map((s) => (
-              <a key={s.url} href={s.url} target="_blank" rel="noreferrer" className="underline decoration-dotted hover:text-ink">{s.title || new URL(s.url).hostname}</a>
+            {context.sources.filter((s) => /^https?:\/\//i.test(s.url)).slice(0, 4).map((s) => (
+              <a key={s.url} href={s.url} target="_blank" rel="noreferrer noopener" className="underline decoration-dotted hover:text-ink">{s.title || s.url.replace(/^https?:\/\/([^/]+).*/i, "$1")}</a>
             ))}
           </span>
         )}

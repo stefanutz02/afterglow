@@ -377,14 +377,14 @@ def check_length(info: dict, planned: float, what: str) -> None:
         raise RuntimeError(f"{what}: video {info['video_duration']} s, planificat {planned} s")
 
 
-def project_info(project_id: str, results: dict) -> dict:
+def project_info(project_id: str, results: dict, research: bool = True) -> dict:
     """Datele proiectului pentru prompturi, cu rezumatul evenimentului (`context`). Dacă lipsește (proiect procesat
     înainte de v0.23) sau organizatorul a schimbat numele / descrierea / linkul, îl caută acum (câteva secunde)."""
     with db.connect() as conn:
         project = dict(conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone())
     key = [project["name"], project.get("about") or "", project.get("tickets") or ""]
     ctx = results.get("context") or {}
-    if ctx.get("for") != key:
+    if research and ctx.get("for") != key:
         ctx = research_context(project, results, key)
     project["context"] = ctx
     return project
@@ -617,7 +617,7 @@ def quick_preview(project_id: str, style: dict) -> dict:
     if "moments" not in results:
         raise StepError("Proiectul nu e analizat încă.")
     base = project_dir(project_id)
-    project = project_info(project_id, results)
+    project = project_info(project_id, results, research=False)  # nu salvăm results aici: fără căutare pe web la fiecare previzualizare
     lang = "en" if project["language"] == "en" else "ro"
     last = results.get("edit") or {}
     content = None
@@ -800,6 +800,30 @@ def _run(project_id: str, only: set[str] | None = None) -> None:
 
 
 _plan: dict[str, list[str]] = {}  # pașii pe care îi va face jobul (pentru estimare)
+
+
+_backfilling: set[str] = set()
+
+
+def backfill_context(project_id: str) -> None:
+    """Proiect procesat înainte de v0.23: rezumatul evenimentului se caută în coada joburilor (nu în cererea GET,
+    care ar bloca pagina de rezultat câteva secunde), deci nu se suprapune cu o procesare."""
+    if project_id in _backfilling:
+        return
+    _backfilling.add(project_id)
+
+    def job():
+        try:
+            results = read_results(project_id)
+            if "context" not in results:
+                project_info(project_id, results)
+                write_results(project_id, results)
+        except Exception:  # noqa: BLE001 — e doar un bonus; rămâne fără card
+            traceback.print_exc()
+        finally:
+            _backfilling.discard(project_id)
+
+    _executor.submit(job)
 
 
 def submit(fn, *args) -> None:
