@@ -424,6 +424,37 @@ def sync_clips(project_id: str) -> dict:
     return {**out, "clips": len(onsets), "seconds": round(time.time() - started, 2)}
 
 
+# ---------- F21: planul de postare pe 7 zile ----------
+
+
+class WeekIn(BaseModel):
+    start: str = Field("", max_length=10)  # AAAA-LL-ZZ; gol = mâine
+    platforms: list[str] = []
+    tone: str = ""
+    font: str = ""
+    grade: str = ""
+    accent: str = Field("", max_length=7)
+
+
+@app.post("/api/projects/{project_id}/week", status_code=202)
+def make_week(project_id: str, body: WeekIn) -> Status:
+    """Pornește kitul pe 7 zile (randări noi, durează 1–3 minute); rezultatul ajunge în analiză, la `week`."""
+    import week
+
+    with db.connect() as conn:
+        load_project(conn, project_id)
+        ensure_idle(conn, project_id)
+    results = pipeline.read_results(project_id)
+    if not results.get("moments") or not (results.get("reel") or results.get("edit")):
+        raise HTTPException(409, "Proiectul nu e procesat încă.")
+    if not [p for p in body.platforms if p in week.PLATFORMS]:
+        raise HTTPException(422, "Alege cel puțin o platformă.")
+    results["week_request"] = body.model_dump()
+    pipeline.write_results(project_id, results)
+    pipeline.start(project_id, only={"week"})
+    return project_status(project_id)
+
+
 # ---------- Studio: editorul de după randare (manual + chat cu AI) ----------
 
 

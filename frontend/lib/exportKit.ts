@@ -1,6 +1,6 @@
 // F16: tot kitul într-un ZIP: video-urile, coperțile, textele, calendarul (.ics, se importă în Google / Apple Calendar),
 // cadrele pentru carusel și „de ce am ales” fiecare moment. Se face în browser, deci merge și pe proiectul demo static.
-import { projectFile, type Analysis, type Kit } from "@/lib/api";
+import { projectFile, type Analysis, type Kit, type Week, type WeekItem } from "@/lib/api";
 import { makeZip, type ZipEntry } from "@/lib/zip";
 
 export const NETWORKS = { tiktok: "TikTok", reels: "Instagram Reels", shorts: "YouTube Shorts" } as const;
@@ -99,4 +99,112 @@ export function saveBlob(blob: Blob, name: string) {
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+// ---------- F21: kitul pe 7 zile, câte un folder pe zi ----------
+
+export const WEEK_NAMES: Record<string, string> = { tiktok: "TikTok", instagram: "Instagram", youtube: "YouTube Shorts", facebook: "Facebook" };
+
+export type WeekLabels = {
+  generated: string;
+  day: string;
+  kinds: Record<string, string>;
+  assets: Record<string, string>;
+  title: string;
+  caption: string;
+  hashtags: string;
+  alt: string;
+  link: string;
+  file: string;
+  sticker: string;
+  storyText: string;
+  readme: (event: string, start: string, platforms: string) => string;
+};
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+/** Numele fișierelor unei postări în folderul zilei: video.mp4, carusel-01.jpg…, story.jpg / story.mp4. */
+export function weekFileNames(item: WeekItem): string[] {
+  const ext = (f: string) => f.slice(f.lastIndexOf("."));
+  if (item.kind === "carousel") return item.files.map((f, i) => `carusel-${pad2(i + 1)}${ext(f)}`);
+  return item.files.map((f) => `${item.kind === "story" ? "story" : "video"}${ext(f)}`);
+}
+
+export function weekDayFolder(d: Week["days"][number]): string {
+  return `ziua-${d.n}_${d.weekday.toLowerCase()}-${d.date}`.normalize("NFKD").replace(/[̀-ͯ]/g, "");
+}
+
+/** Textul unei zile: fiecare postare, la ce oră, pe ce platformă, ce fișier, caption-ul și hashtag-urile, gata de copiat. */
+export function weekDayText(eventName: string, d: Week["days"][number], l: WeekLabels): string {
+  const out = [`${eventName} · ${l.day} ${d.n} · ${d.weekday} ${d.date}`, `(${l.generated})`, ""];
+  for (const it of d.items) {
+    const files = weekFileNames(it).join(", ");
+    for (const p of it.posts) {
+      out.push(`=== ${p.time} · ${WEEK_NAMES[p.platform]} · ${l.kinds[it.kind]}${it.kind === "video" ? ` (${l.assets[it.asset] ?? it.asset})` : ""} ===`);
+      out.push(`${l.file}: ${files}`);
+      if (it.kind === "story") {
+        if (it.text) out.push(`${l.storyText}: ${it.text}`);
+        if (it.note) out.push(`${l.sticker}: ${it.note}`);
+        if (it.link) out.push(`${l.link}: ${it.link}`);
+      } else {
+        if (p.title) out.push(`${l.title}: ${p.title}`);
+        out.push(`${l.caption}:`, p.caption ?? "");
+        if (p.hashtags?.length) out.push("", p.hashtags.map((h) => `#${h}`).join(" "));
+        if (p.alt) out.push(`${l.alt}: ${p.alt}`);
+        if (p.link) out.push(`${l.link}: ${p.link}`);
+      }
+      out.push("");
+    }
+  }
+  return out.join("\n");
+}
+
+/** Calendarul (.ics): câte un eveniment de 15 min pentru fiecare postare, cu caption-ul în descriere. */
+export function weekIcs(eventName: string, w: Week, l: WeekLabels): string {
+  const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+  const events: string[] = [];
+  w.days.forEach((d) =>
+    d.items.forEach((it) =>
+      it.posts.forEach((p, i) => {
+        const [h, m] = p.time.split(":").map(Number);
+        const end = h * 60 + m + 15;
+        const day = d.date.replace(/-/g, "");
+        events.push(
+          "BEGIN:VEVENT",
+          `UID:${day}-${it.key}-${p.platform}-${i}@afterglow`,
+          `DTSTAMP:${stamp}`,
+          `DTSTART:${day}T${pad2(h)}${pad2(m)}00`,
+          `DTEND:${day}T${pad2(Math.floor(end / 60) % 24)}${pad2(end % 60)}00`,
+          `SUMMARY:${icsText(`${WEEK_NAMES[p.platform]}: ${l.kinds[it.kind]} · ${eventName}`)}`,
+          `DESCRIPTION:${icsText([p.title, p.caption ?? it.text, p.hashtags?.map((x) => `#${x}`).join(" "), it.note, `${l.file}: ${weekDayFolder(d)}/${weekFileNames(it).join(", ")}`].filter(Boolean).join("\n\n"))}`,
+          "END:VEVENT",
+        );
+      }),
+    ),
+  );
+  return ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Afterglow//Week//RO", "CALSCALE:GREGORIAN", `X-WR-CALNAME:${icsText(`${eventName} · Afterglow`)}`, ...events, "END:VCALENDAR", ""].join("\r\n");
+}
+
+/** Arhiva: un folder pe zi cu fișierele de postat și „postari.txt”, plus calendarul și un fișier de pornire. */
+export async function exportWeek(id: string, w: Week, eventName: string, l: WeekLabels, onProgress: (f: number) => void = () => {}): Promise<{ blob: Blob; name: string; entries: string[] }> {
+  const root = `${slug(eventName)}-kit-7-zile`;
+  const enc = new TextEncoder();
+  const entries: ZipEntry[] = [];
+  const jobs: [string, string][] = [];
+  for (const d of w.days) {
+    const folder = `${root}/${weekDayFolder(d)}`;
+    for (const it of d.items) weekFileNames(it).forEach((name, i) => jobs.push([it.files[i], `${folder}/${name}`]));
+    entries.push({ name: `${folder}/postari.txt`, data: enc.encode(weekDayText(eventName, d, l)) });
+  }
+  for (let i = 0; i < jobs.length; i++) {
+    const [rel, name] = jobs[i];
+    const res = await fetch(`${projectFile(id, rel)}?w=${w.version}`);
+    if (!res.ok) throw new Error(`${rel}: HTTP ${res.status}`);
+    entries.push({ name, data: new Uint8Array(await res.arrayBuffer()) });
+    onProgress((i + 1) / (jobs.length + 1));
+  }
+  entries.push({ name: `${root}/calendar.ics`, data: enc.encode(weekIcs(eventName, w, l)) });
+  entries.push({ name: `${root}/CITESTE-MA.txt`, data: enc.encode(l.readme(eventName, w.start, w.platforms.map((p) => WEEK_NAMES[p]).join(", "))) });
+  onProgress(1);
+  return { blob: makeZip(entries), name: `${root}.zip`, entries: entries.map((e) => e.name) };
 }

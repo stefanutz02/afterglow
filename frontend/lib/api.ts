@@ -342,6 +342,7 @@ export type Analysis = {
   recap?: Recap;
   vision?: { frames: FrameVision[]; model: string; gemini: number; local: number; cached: number; requests: number; errors: string[]; seconds: number };
   kit?: Kit;
+  week?: Week;
   cover?: Cover;
   timings?: Record<string, number>;
 };
@@ -395,6 +396,41 @@ export const quickPreview = (id: string, style: EditStyle): Promise<QuickPreview
 export const reedit = (id: string, style: EditStyle): Promise<Status> =>
   isDemo(id) ? demoOnly() : request<Status>(`/projects/${id}/edit`, { method: "POST", body: JSON.stringify(style) });
 /** F9 / F14: rescrie textele și calendarul, opțional cu alt ton (video-urile rămân). */
+/** F21: planul de postare pe 7 zile: pe fiecare zi, ce se postează (video / carusel / story), fișierele și textele pe platformă. */
+export const WEEK_PLATFORMS = ["tiktok", "instagram", "youtube", "facebook"] as const;
+export type WeekPlatform = (typeof WEEK_PLATFORMS)[number];
+export type WeekPost = { platform: WeekPlatform; time: string; caption?: string; hashtags?: string[]; title?: string; alt?: string; link?: string };
+export type WeekItem = {
+  key: string;
+  kind: "video" | "carousel" | "story";
+  asset: string;
+  files: string[];
+  poster: string;
+  duration?: number;
+  preset?: string;
+  track?: { id: string; title: string; artist: string; license?: string };
+  text?: string;
+  note?: string;
+  link?: string;
+  error?: string;
+  posts: WeekPost[];
+};
+export type Week = {
+  version: number;
+  start: string;
+  platforms: WeekPlatform[];
+  tone: string;
+  design: { font: string; grade: string; accent: string };
+  language: string;
+  source: "gemini" | "local";
+  error: string;
+  days: { n: number; date: string; weekday: string; theme: string; items: WeekItem[] }[];
+  seconds: number;
+};
+export type WeekRequest = { start: string; platforms: WeekPlatform[]; tone: string; font: string; grade: string; accent: string };
+export const makeWeek = (id: string, body: WeekRequest): Promise<Status> =>
+  isDemo(id) ? demoOnly() : request<Status>(`/projects/${encodeURIComponent(id)}/week`, { method: "POST", body: JSON.stringify(body) });
+
 export const rewriteTexts = (id: string, tone?: (typeof TONES)[number]): Promise<Status> =>
   isDemo(id) ? demoOnly() : request<Status>(`/projects/${id}/texts`, { method: "POST", body: JSON.stringify({ tone: tone ?? null }) });
 /** F13: reface coperta cu alt moment și / sau alt titlu (gol = numele evenimentului). Răspunde direct (~1 s). */

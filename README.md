@@ -6,7 +6,7 @@ Afterglow transformă clipurile filmate cu telefonul la un concert sau festival 
 
 **Aplicația live:** https://afterglow.erainnovations.ro  ·  **API:** https://api-afterglow.erainnovations.ro/api/health  ·  **Diagnostic live:** https://afterglow.erainnovations.ro/diagnostic/
 
-Făcut de [Era Innovations](https://erainnovations.ro) la **Hackstage.ai 2026** (12–13 decembrie, HALO Events, București).  ·  Versiunea curentă: **0.21.0**
+Făcut de [Era Innovations](https://erainnovations.ro) la **Hackstage.ai 2026** (12–13 decembrie, HALO Events, București).  ·  Versiunea curentă: **0.22.0**
 
 ![Prima pagină](screenshots/readme/00-landing.jpg)
 
@@ -111,6 +111,20 @@ Textele pentru fiecare rețea, cu limitele lor de caractere și buton de copiere
 
 ![Kit](screenshots/readme/04-kit.jpg)
 
+### 04b · Kitul real pe 7 zile (F21)
+Organizatorul alege **ziua de start** și **platformele** (TikTok, Instagram, YouTube Shorts, Facebook), tonul și, opțional, designul (culoarea de accent, fontul, culorile). Afterglow face tot ce se postează în fiecare zi, fără să se repete:
+
+- **un video diferit pe zi**: hype reel-ul, recap-ul cu voce, 3 reel-uri noi (publicul, drop-ul, atmosfera), fiecare cu momente încă nefolosite, altă piesă din biblioteca fără copyright și alt stil, plus **2 reel-uri cu motion graphics** făcute în cod (tipografie animată pe beat: „seara în cifre” cu cifrele reale și curba de energie, apoi anunțul de final cu biletele);
+- **2 caruseluri** 4:5 (top momente, publicul), cu copertă, cadre numerotate și ultimul cadru cu cererea;
+- **un story pe zi** (video sau imagine 9:16), cu loc liber pentru sticker-ul potrivit (sondaj, slider, link);
+- **texte scrise pentru fiecare platformă** după regulile care aduc reach: hook în primele cuvinte (primele 125 de caractere pe Instagram), cuvinte cheie pentru căutare, hashtag-uri dozate pe rețea (3–5 TikTok, 5–8 Instagram, 2–3 YouTube, 1–3 Facebook), titlu YouTube sub 60 de caractere, o altă cerere în fiecare zi, linkul de bilete unde e clicabil, text alternativ la caruseluri; orele alese pe platformă și pe zi (weekend-ul mai devreme).
+
+„Descarcă kitul” face un **ZIP cu un folder pe zi**: fișierele de postat și `postari.txt` (ora, platforma, fișierul, textul, hashtag-urile), plus `calendar.ics` cu câte o notificare pentru fiecare postare.
+
+![Kitul pe 7 zile](screenshots/readme/11-kit-7-zile.jpg)
+
+![Motion graphics, carusel și story](screenshots/readme/12-kit-materiale.jpg)
+
 ### 05 · Pe telefon
 Tot fluxul merge pe mobil (organizatorul e de obicei încă la eveniment).
 
@@ -195,6 +209,7 @@ Detalii care contează:
 | F16 | Export ZIP: video, coperți, texte, calendar `.ics`, carusel, momente | ✅ |
 | F17 | Multi-cameră: clipurile filmate în același timp, sincronizate după sunet, cel mai bun unghi | ✅ |
 | F20 | Studio: editorul de după randare (timeline pe beat, cadre, viteză, texte și subtitrări mutate pe video, muzică) + chat cu AI cu previzualizare de 5 s | ✅ |
+| F21 | Kitul real pe 7 zile: platforme și zi de start la alegere, 7 video-uri diferite (3 variante noi + 2 motion graphics), 2 caruseluri, 7 story-uri, texte pe platformă optimizate pentru reach, ZIP pe zile + calendar | ✅ |
 | F19 | Evenimente cu public: bilete (CSV / API), participanții urcă pe categorii, reel-uri cu variante + aftermovie 16:9, bibliotecă, muzică fără copyright | ✅ |
 | — | Durată la alegere pentru reel/recap, eticheta AI opțională | ✅ |
 | — | „Editează din nou” în alt stil fără reanaliză + previzualizare rapidă de 6 s | ✅ |

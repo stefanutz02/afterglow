@@ -10,7 +10,8 @@ import { useProject } from "@/lib/useProject";
 import { getAnalysis, getStatus, isDemo, LANGUAGES, projectFile, rewriteTexts, TONES, type Analysis, type Kit } from "@/lib/api";
 import { calendar as demoCalendar, fmt, posts as demoPosts } from "@/lib/demo";
 import { Stagger, Item } from "@/components/Stagger";
-import { exportZip, kitText, saveBlob } from "@/lib/exportKit";
+import { exportWeek, exportZip, kitText, saveBlob } from "@/lib/exportKit";
+import { WeekSetup, WeekView } from "@/components/WeekKit";
 
 type PostView = { id: string; short: string; name: string; title?: string; text: string; tags: string; video: string; limit: number; count: number };
 type DayView = { key: string; day: string; n: number; img: string; imgs: string[]; title: string; text: string; asset: string; where: string; time: string; tickets: boolean; link?: string };
@@ -85,6 +86,16 @@ export default function KitPage() {
     setError("");
     setZipping(0);
     try {
+      if (analysis.week && project) {
+        const w = t.week;
+        const { blob, name } = await exportWeek(project.id, analysis.week, eventName, {
+          generated: t.ai.generated, day: w.day, kinds: w.kinds, assets: w.assets, title: w.title, caption: w.caption, hashtags: w.hashtags,
+          alt: w.alt, link: w.link, file: w.file, sticker: w.sticker, storyText: w.storyText, readme: w.readme,
+        }, (f) => setZipping(Math.round(f * 100)));
+        saveBlob(blob, name);
+        setZipping(null);
+        return;
+      }
       const { blob, name } = await exportZip(project?.id ?? "demo", analysis, eventName, { generated: t.ai.generated, calTitle: t.kit.calTitle }, (f) => setZipping(Math.round(f * 100)));
       saveBlob(blob, name);
     } catch {
@@ -113,8 +124,8 @@ export default function KitPage() {
     <div className="pt-12 pb-6 sm:pt-16">
       <PageHead kicker={`${eventName} · ${t.kit.kicker(t.event.languages[language], t.event.tones[kit ? Math.max(0, TONES.indexOf(kit.tone)) : tone].toLowerCase())}`} title={t.kit.title} step={4}>
         <div className="flex flex-col items-start gap-2 sm:items-end">
-          <button onClick={analysis ? downloadZip : download} disabled={zipping !== null} className="btn btn-primary !min-h-14 !px-8 text-[1.05rem]" title={t.kit.zipHint} data-zip>
-            <Icon name="down" size={17} /> {zipping !== null ? t.result.zipBusy(zipping) : analysis ? t.kit.zip : t.kit.download}
+          <button onClick={analysis ? downloadZip : download} disabled={zipping !== null} className="btn btn-primary !min-h-14 !px-8 text-[1.05rem]" title={analysis?.week ? t.week.zipHint : t.kit.zipHint} data-zip>
+            <Icon name="down" size={17} /> {zipping !== null ? t.result.zipBusy(zipping) : analysis?.week ? t.week.zip : analysis ? t.kit.zip : t.kit.download}
           </button>
           {analysis && (
             <button onClick={download} className="text-[0.82rem] text-muted underline-offset-4 hover:text-ink hover:underline">
@@ -124,8 +135,13 @@ export default function KitPage() {
         </div>
       </PageHead>
 
+      {/* F21: kitul real pe 7 zile */}
+      {!demo && project && analysis?.reel && <WeekSetup key={analysis.week?.version ?? 0} projectId={project.id} week={analysis.week} tone0={tone} onDone={() => load(project.id)} />}
+      {demo && <p className="mt-6 text-[0.85rem] text-muted">{t.week.demo}</p>}
+      {project && analysis?.week && <WeekView projectId={project.id} week={analysis.week} />}
+
       {/* F14: rescrie textele cu alt ton (video-urile rămân) */}
-      {!demo && kit && (
+      {!demo && kit && !analysis?.week && (
         <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
           <span className="text-sm text-muted">{t.kit.tone}</span>
           <Segmented id="kit-tone" className="glass !p-1.5" options={t.event.tones} value={tone} onChange={setTone} />
@@ -142,7 +158,7 @@ export default function KitPage() {
         </p>
       )}
 
-      {missing ? (
+      {analysis?.week ? null : missing ? (
         <section className="glass mt-10 flex flex-col items-start gap-5 rounded-[28px] p-8">
           <p className="max-w-[60ch] text-[1.05rem] leading-relaxed">{t.kit.empty}</p>
           <button className="btn btn-primary" disabled={busy} onClick={() => rewrite()}>

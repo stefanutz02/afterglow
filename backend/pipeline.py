@@ -663,16 +663,36 @@ def set_subtitles(project_id: str, mode: str) -> None:
     write_results(project_id, results)
 
 
+def make_week(project_id: str, results: dict) -> None:
+    """F21: planul de postare pe 7 zile (video-uri, caruseluri, story-uri, texte). Doar la cerere, nu la procesare."""
+    import week
+
+    progress = Progress(project_id, "week")
+    started = time.time()
+    with db.connect() as conn:
+        project = dict(conn.execute("SELECT name, artist, date, city, tickets, language, tone, theme FROM projects WHERE id = ?", (project_id,)).fetchone())
+    lang = "en" if project["language"] == "en" else "ro"
+    params = results.get("week_request") or {}
+    try:
+        out = week.make(project, lang, results, project_dir(project_id), params, lambda f, m: progress.set(f, m))
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as e:
+        print(f"week {project_id}: {e}", flush=True)
+        raise StepError("Nu am putut face kitul pe 7 zile.") from e
+    results["week"] = {**out, "seconds": round(time.time() - started, 2)}
+    progress.set(1, out["source"], force=True)
+
+
 _tone: dict[str, str] = {}  # „Rescrie cu alt ton” (F14): tonul cerut, doar pentru rularea următoare
 
-STEPS = [("preprocess", preprocess), ("audio", analyze_audio), ("vision", analyze_frames), ("moments", pick_moments), ("edit", make_edit), ("reel", render_reel), ("recap", render_recap), ("texts", write_texts)]
+STEPS = [("preprocess", preprocess), ("audio", analyze_audio), ("vision", analyze_frames), ("moments", pick_moments), ("edit", make_edit), ("reel", render_reel), ("recap", render_recap), ("texts", write_texts), ("week", make_week)]
+ON_DEMAND = {"week"}  # pași care rulează doar când îi cere organizatorul
 REEDIT = {"edit", "reel", "recap"}  # „Editează din nou”: fără să reanalizăm clipurile (textele rămân)
 TEXTS = {"texts"}
 
 
 # cât durează un pas, fără istoric: (secunde fixe, secunde pe secundă de material)
 DEFAULT_COST = {"preprocess": (4, 0.3), "audio": (2, 0.05), "vision": (8, 0.02), "moments": (1, 0), "edit": (12, 0),
-                "reel": (14, 0), "recap": (30, 0), "texts": (6, 0)}
+                "reel": (14, 0), "recap": (30, 0), "texts": (6, 0), "week": (120, 0)}
 SCALES = {"preprocess", "audio", "vision"}  # pașii care cresc cu cantitatea de material
 _cost_cache: dict = {"at": 0.0, "data": None}
 _step_started: dict[str, float] = {}
@@ -734,7 +754,7 @@ def _run(project_id: str, only: set[str] | None = None) -> None:
         set_status(project_id, status="processing", error="", job_started=now(), job_finished="")
         results = read_results(project_id)
         for step, fn in STEPS:
-            if only and step not in only:
+            if (only and step not in only) or (not only and step in ON_DEMAND):
                 continue
             _step_started[project_id] = time.time()
             fn(project_id, results)
@@ -761,11 +781,11 @@ def submit(fn, *args) -> None:
 
 
 def planned(project_id: str) -> list[str]:
-    return _plan.get(project_id) or [s for s, _ in STEPS]
+    return _plan.get(project_id) or [s for s, _ in STEPS if s not in ON_DEMAND]
 
 
 def start(project_id: str, only: set[str] | None = None, tone: str | None = None) -> None:
-    _plan[project_id] = [s for s, _ in STEPS if not only or s in only]
+    _plan[project_id] = [s for s, _ in STEPS if (s in only if only else s not in ON_DEMAND)]
     if tone:
         _tone[project_id] = tone
     set_status(project_id, status="queued", step="", progress=0, message="", error="")

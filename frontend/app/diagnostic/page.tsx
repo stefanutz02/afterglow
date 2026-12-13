@@ -6,7 +6,7 @@ import { motion } from "motion/react";
 import { useLang, Rich } from "@/lib/i18n";
 import {
   API_URL, ApiError, createProject, deleteClip, deleteProject, fileUrl, getAnalysis, getDiagnostics, getHealth, getProject, processAndWait, projectFile,
-  getStatus, makeCover, reedit, rewriteTexts, syncClips, waitDone, DEMO_ID, quickPreview, PRESET_IDS, DEFAULT_STYLE, startProcessing, TAG_LABELS, uploadClip, type AudioClip, type FrameVision, type Moment, type Recap, type Reel, type Diagnostics, type PreparedClip, type ProjectInput, type ServerClip, type Status,
+  getStatus, makeCover, makeWeek, reedit, rewriteTexts, syncClips, waitDone, DEMO_ID, quickPreview, PRESET_IDS, DEFAULT_STYLE, startProcessing, TAG_LABELS, uploadClip, type AudioClip, type FrameVision, type Moment, type Recap, type Reel, type Diagnostics, type PreparedClip, type ProjectInput, type ServerClip, type Status,
 } from "@/lib/api";
 import { Stagger, Item } from "@/components/Stagger";
 import { compressClip } from "@/lib/compress";
@@ -15,9 +15,10 @@ import { PRESET_SPECS } from "@/lib/presets";
 import { exportZip } from "@/lib/exportKit";
 import { readZip } from "@/lib/zip";
 import { closeEvent, createEvent, createRenders, deleteEvent, eventStatus, getMe, getMusic, importAttendees, listRenders, login, renderFile, uploadCrowdClip, type Render } from "@/lib/crowd";
+import { exportWeek } from "@/lib/exportKit";
 import { studioChat, studioCheck, studioPreview, studioRender, studioReset, type Plan } from "@/lib/studio";
 
-const TESTS = ["health", "f1create", "f1get", "f1invalid", "f1missing", "f3empty", "f2txt", "f2corrupt", "f2compress", "f2upload", "f2thumb", "f3early", "f3run", "f3files", "f4audio", "f5vision", "f6moments", "f7reel", "f7edit", "f8recap", "f9kit", "f9tone", "f11eta", "f12demo", "f7presets", "f7preview", "f7redo", "f7length", "f13cover", "f15subs", "f16zip", "f17sync", "f20studio", "f20chat", "f20render", "f19event", "f19render", "f2delete", "cleanup"] as const;
+const TESTS = ["health", "f1create", "f1get", "f1invalid", "f1missing", "f3empty", "f2txt", "f2corrupt", "f2compress", "f2upload", "f2thumb", "f3early", "f3run", "f3files", "f4audio", "f5vision", "f6moments", "f7reel", "f7edit", "f8recap", "f9kit", "f9tone", "f11eta", "f12demo", "f7presets", "f7preview", "f7redo", "f7length", "f13cover", "f15subs", "f16zip", "f17sync", "f20studio", "f20chat", "f20render", "f21week", "f19event", "f19render", "f2delete", "cleanup"] as const;
 type TestId = (typeof TESTS)[number];
 type TestState = { status: "pending" | "running" | "ok" | "fail"; ms?: number; detail?: string };
 
@@ -430,6 +431,32 @@ export default function DiagnosticPage() {
         const back = (await getAnalysis(need(ctx.id))).reel as Reel & { manual?: boolean };
         if (back.manual) throw new Error("„Revino la montajul AI” n-a mers");
         return `„${track.title}” de la ${withMusic.audio_start} s · reel ${reel.real_duration} s · recap refăcut · înapoi la AI`;
+      },
+      // F21: kitul pe 7 zile: un video diferit în fiecare zi, story-uri, textele pe platformă, ZIP-ul pe zile se citește înapoi
+      f21week: async () => {
+        await expectStatus(makeWeek(need(ctx.id), { start: "2030-01-07", platforms: [], tone: "energic", font: "", grade: "", accent: "" }), 422);
+        let s = await makeWeek(need(ctx.id), { start: "2030-01-07", platforms: ["tiktok", "instagram"], tone: "energic", font: "anton", grade: "golden", accent: "#FF5A36" });
+        s = await waitDone(need(ctx.id), s);
+        if (s.status === "error") throw new Error(s.error);
+        const w = (await getAnalysis(need(ctx.id))).week;
+        if (!w || w.days.length !== 7) throw new Error(`${w?.days.length ?? 0} zile, trebuiau 7`);
+        if (w.days[0].date !== "2030-01-07") throw new Error(`prima zi ${w.days[0].date}`);
+        const videos = w.days.map((d) => d.items.find((i) => i.kind === "video"));
+        if (videos.some((v) => !v || !v.files.length)) throw new Error(`zile fără video: ${videos.map((v, i) => (!v?.files.length ? i + 1 : "")).filter(Boolean).join(", ")}`);
+        if (new Set(videos.map((v) => v!.asset)).size < 6) throw new Error("video-urile se repetă");
+        const stories = w.days.filter((d) => d.items.some((i) => i.kind === "story")).length;
+        if (stories !== 7) throw new Error(`${stories} story-uri, trebuiau 7 (Instagram e ales)`);
+        const missing = videos.flatMap((v) => v!.posts).filter((p) => !p.caption || !p.hashtags?.length);
+        if (missing.length) throw new Error(`${missing.length} postări fără text sau hashtag-uri`);
+        if (videos.some((v) => v!.posts.length !== 2)) throw new Error("fiecare video trebuia pe TikTok + Instagram");
+        const w2 = t.week;
+        const { blob, entries } = await exportWeek(need(ctx.id), w, TEST_PROJECT.name, { generated: "Generat cu AI", day: w2.day, kinds: w2.kinds, assets: w2.assets, title: w2.title, caption: w2.caption, hashtags: w2.hashtags, alt: w2.alt, link: w2.link, file: w2.file, sticker: w2.sticker, storyText: w2.storyText, readme: w2.readme });
+        const read = await readZip(blob);
+        if (read.some((e) => !e.crcOk) || read.length !== entries.length) throw new Error("arhiva e stricată");
+        const days = new Set(read.map((e) => e.name.split("/")[1]).filter((x) => x.startsWith("ziua-")));
+        if (days.size !== 7 || !read.some((e) => e.name.endsWith("calendar.ics"))) throw new Error(`${days.size} foldere de zi`);
+        const carousels = w.days.flatMap((d) => d.items).filter((i) => i.kind === "carousel").length;
+        return `7 zile · ${new Set(videos.map((v) => v!.asset)).size} video-uri diferite · ${carousels} caruseluri · 7 story-uri · ZIP ${mb(blob.size)}, ${read.length} fișiere · texte ${w.source} · ${w.seconds} s`;
       },
       // F19: eveniment cu public, bilet fictiv (fără date reale), import prin API, un cod greșit e refuzat
       f19event: async () => {
