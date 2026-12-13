@@ -44,6 +44,7 @@ export type ProjectInput = {
   date: string;
   city: string;
   tickets: string;
+  about?: string;
   language: (typeof LANGUAGES)[number];
   tone: (typeof TONES)[number];
   theme: (typeof THEMES)[number];
@@ -317,7 +318,23 @@ export type Recap = {
   seconds: number;
 };
 
+/** Ce a înțeles AI-ul despre eveniment (căutat pe web la începutul procesării); intră în toate textele. */
+export type EventContext = {
+  kind: string;
+  kind_name: string;
+  summary: string;
+  audience: string;
+  vocabulary: string[];
+  avoid: string[];
+  cta: string;
+  link_label: string;
+  sources: { title: string; url: string }[];
+  source: "web" | "gemini" | "manual" | "local";
+  error: string;
+};
+
 export type Analysis = {
+  context?: EventContext;
   preprocess?: { clips: Record<string, PreparedClip>; seconds: number; footage_seconds: number };
   audio?: {
     clips: Record<string, AudioClip>;
@@ -428,6 +445,9 @@ export type Week = {
   seconds: number;
 };
 export type WeekRequest = { start: string; platforms: WeekPlatform[]; tone: string; font: string; grade: string; accent: string };
+/** Corectează ce a înțeles AI-ul despre eveniment: salvează descrierea și caută din nou (câteva secunde). */
+export const updateContext = (id: string, about: string): Promise<EventContext> =>
+  isDemo(id) ? demoOnly() : request<EventContext>(`/projects/${encodeURIComponent(id)}/context`, { method: "POST", body: JSON.stringify({ about }) });
 export const makeWeek = (id: string, body: WeekRequest): Promise<Status> =>
   isDemo(id) ? demoOnly() : request<Status>(`/projects/${encodeURIComponent(id)}/week`, { method: "POST", body: JSON.stringify(body) });
 

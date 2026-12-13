@@ -92,6 +92,7 @@ def fallback(project: dict, lang: str, duration: float, drop: float | None) -> V
 
 
 def write_script(project: dict, lang: str, p: dict, drop: float | None) -> dict:
+    import context  # aici, nu sus: context folosește `fill` de aici
     values = {
         "event": project["name"],
         "seconds": round(p["duration"]),
@@ -100,6 +101,7 @@ def write_script(project: dict, lang: str, p: dict, drop: float | None) -> dict:
         "drop": f"{drop:.0f}" if drop is not None else "fără drop clar",
         "language": LANGUAGE[lang],
         "words": max_words(p["duration"]),
+        "context": context.block(project.get("context")),
     }
     limit = values["words"] + 5
     prompt = fill((vision.PROMPTS / "voiceover.md").read_text(), values)

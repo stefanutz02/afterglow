@@ -17,7 +17,7 @@ import { EnergyCurve } from "@/components/EnergyCurve";
 const STEP_ENDS = [0.08, 0.3, 0.7, 0.82, 0.93, 1];
 const SIM_SECONDS = 14;
 // pasul de pe server → pasul afișat (0–5); mai mulți pași de server pot intra în același pas afișat
-const UI_STEP: Record<string, number> = { preprocess: 0, audio: 1, vision: 2, moments: 2, edit: 3, reel: 3, recap: 4, texts: 5 };
+const UI_STEP: Record<string, number> = { context: 0, preprocess: 0, audio: 1, vision: 2, moments: 2, edit: 3, reel: 3, recap: 4, texts: 5 };
 const REAL_SECONDS = 171; // estimarea fixă, doar dacă serverul nu trimite `eta_s`
 // F12: în modul demo, pașii serverului sunt simulați pe datele reale ale proiectului Hackstage (secunde pe pas)
 const DEMO_STEPS = ["preprocess", "audio", "vision", "moments", "edit", "reel", "recap", "texts"];

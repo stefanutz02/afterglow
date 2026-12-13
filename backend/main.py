@@ -132,6 +132,7 @@ class ProjectIn(BaseModel):
     date: str = Field(default="", max_length=40)
     city: str = Field(default="", max_length=120)
     tickets: str = Field(default="", max_length=300)
+    about: str = Field(default="", max_length=600)  # „despre eveniment”: ajută AI-ul să știe ce fel de eveniment e
     language: Literal["ro", "en", "both"] = "ro"
     tone: Literal["energic", "elegant", "amuzant"] = "energic"
     theme: Literal["atmosfera", "nostalgie", "anunt"] = "atmosfera"  # o singură idee pe clip (rețeta)
@@ -199,8 +200,8 @@ def create_project(data: ProjectIn) -> Project:
     project = Project(**data.model_dump(), id=secrets.token_hex(6), status="created", created_at=now(), updated_at=now())
     with db.connect() as conn:
         conn.execute(
-            "INSERT INTO projects (id, name, artist, date, city, tickets, language, tone, theme, edit_style, status, created_at, updated_at) "
-            "VALUES (:id, :name, :artist, :date, :city, :tickets, :language, :tone, :theme, :edit_style, :status, :created_at, :updated_at)",
+            "INSERT INTO projects (id, name, artist, date, city, tickets, about, language, tone, theme, edit_style, status, created_at, updated_at) "
+            "VALUES (:id, :name, :artist, :date, :city, :tickets, :about, :language, :tone, :theme, :edit_style, :status, :created_at, :updated_at)",
             {**project.model_dump(exclude={"clips"}), "edit_style": project.edit_style.model_dump_json()},
         )
     return project
@@ -427,6 +428,25 @@ def sync_clips(project_id: str) -> dict:
 # ---------- F21: planul de postare pe 7 zile ----------
 
 
+class ContextIn(BaseModel):
+    about: str = Field(default="", max_length=600)
+
+
+@app.post("/api/projects/{project_id}/context")
+def project_context(project_id: str, body: ContextIn) -> dict:
+    """Corectura organizatorului: salvează „despre eveniment” și caută din nou (Gemini + Google Search, câteva secunde).
+    Textele făcute de acum înainte (montaj, kit, Studio) folosesc rezumatul nou."""
+    with db.connect() as conn:
+        load_project(conn, project_id)
+        ensure_idle(conn, project_id)
+        conn.execute("UPDATE projects SET about = ?, updated_at = ? WHERE id = ?", (body.about.strip(), now(), project_id))
+    results = pipeline.read_results(project_id)
+    results.pop("context", None)
+    ctx = pipeline.project_info(project_id, results)["context"]
+    pipeline.write_results(project_id, results)
+    return ctx
+
+
 class WeekIn(BaseModel):
     start: str = Field("", max_length=10)  # AAAA-LL-ZZ; gol = mâine
     platforms: list[str] = []
@@ -514,7 +534,7 @@ def studio_chat(project_id: str, body: ChatIn) -> dict:
     plan = studio_plan(body.plan, results)
     lang = "en" if project["language"] == "en" else "ro"
     try:
-        out = studio.ask(body.message, body.history, plan, results["moments"]["items"], lang)
+        out = studio.ask(body.message, body.history, plan, results["moments"]["items"], lang, results.get("context"))
     except studio.StudioError as e:
         raise HTTPException(503, str(e)) from e
     changed, done = studio.apply(out.ops, plan, results["moments"]["items"])
@@ -618,7 +638,12 @@ def project_analysis(project_id: str) -> dict:
     """Rezultatele pipeline-ului (project.json): fișiere preprocesate, timpi; mai târziu curba și momentele."""
     with db.connect() as conn:
         load_project(conn, project_id)
-    return pipeline.read_results(project_id)
+        busy = conn.execute("SELECT status FROM projects WHERE id = ?", (project_id,)).fetchone()[0] in BUSY
+    results = pipeline.read_results(project_id)
+    if "moments" in results and "context" not in results and not busy:  # proiect procesat înainte de v0.23: îl căutăm o dată
+        pipeline.project_info(project_id, results)
+        pipeline.write_results(project_id, results)
+    return results
 
 
 @app.api_route("/api/projects/{project_id}/files/{path:path}", methods=["GET", "HEAD"])

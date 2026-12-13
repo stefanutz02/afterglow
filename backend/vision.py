@@ -66,11 +66,13 @@ def generate_json(contents: list, schema, temperature: float = 0.2):
     raise VisionError("Gemini nu a răspuns")
 
 
-def gemini_batch(paths: list[Path]) -> list[FrameScore]:
+def gemini_batch(paths: list[Path], kind: str = "") -> list[FrameScore]:
     """O cerere către Gemini pentru câteva cadre."""
     from google.genai import types
 
     contents: list = [(PROMPTS / "vision.md").read_text()]  # citit la fiecare rulare: Riki îl poate schimba fără restart
+    if kind:
+        contents.append(f"Evenimentul filmat (nu presupune că e concert dacă nu e): {kind}")
     for i, path in enumerate(paths, 1):
         contents += [f"Cadrul {i}:", types.Part.from_bytes(data=path.read_bytes(), mime_type="image/jpeg")]
     scores = generate_json(contents, list[FrameScore])

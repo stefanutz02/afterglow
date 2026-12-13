@@ -16,9 +16,10 @@ import { exportZip } from "@/lib/exportKit";
 import { readZip } from "@/lib/zip";
 import { closeEvent, createEvent, createRenders, deleteEvent, eventStatus, getMe, getMusic, importAttendees, listRenders, login, renderFile, uploadCrowdClip, type Render } from "@/lib/crowd";
 import { exportWeek } from "@/lib/exportKit";
+import { updateContext } from "@/lib/api";
 import { studioChat, studioCheck, studioPreview, studioRender, studioReset, type Plan } from "@/lib/studio";
 
-const TESTS = ["health", "f1create", "f1get", "f1invalid", "f1missing", "f3empty", "f2txt", "f2corrupt", "f2compress", "f2upload", "f2thumb", "f3early", "f3run", "f3files", "f4audio", "f5vision", "f6moments", "f7reel", "f7edit", "f8recap", "f9kit", "f9tone", "f11eta", "f12demo", "f7presets", "f7preview", "f7redo", "f7length", "f13cover", "f15subs", "f16zip", "f17sync", "f20studio", "f20chat", "f20render", "f21week", "f19event", "f19render", "f2delete", "cleanup"] as const;
+const TESTS = ["health", "f1create", "f1get", "f1invalid", "f1missing", "f3empty", "f2txt", "f2corrupt", "f2compress", "f2upload", "f2thumb", "f3early", "f3run", "f3files", "f4audio", "f5vision", "f6moments", "f7reel", "f7edit", "f8recap", "f22context", "f9kit", "f9tone", "f11eta", "f12demo", "f7presets", "f7preview", "f7redo", "f7length", "f13cover", "f15subs", "f16zip", "f17sync", "f20studio", "f20chat", "f20render", "f21week", "f19event", "f19render", "f2delete", "cleanup"] as const;
 type TestId = (typeof TESTS)[number];
 type TestState = { status: "pending" | "running" | "ok" | "fail"; ms?: number; detail?: string };
 
@@ -431,6 +432,17 @@ export default function DiagnosticPage() {
         const back = (await getAnalysis(need(ctx.id))).reel as Reel & { manual?: boolean };
         if (back.manual) throw new Error("„Revino la montajul AI” n-a mers");
         return `„${track.title}” de la ${withMusic.audio_start} s · reel ${reel.real_duration} s · recap refăcut · înapoi la AI`;
+      },
+      // F22: ce fel de eveniment e (căutat pe web la procesare), apoi corectura organizatorului
+      f22context: async () => {
+        const before = (await getAnalysis(need(ctx.id))).context;
+        if (!before?.kind || !before.summary) throw new Error("procesarea nu a făcut rezumatul evenimentului");
+        const c = await updateContext(need(ctx.id), "Hackathon de 24 de ore despre AI pentru evenimente live, cu echipe și jurizare");
+        if (c.kind !== "hackathon") throw new Error(`după corectură: ${c.kind_name}, trebuia hackathon`);
+        if (/bilete|tickets/i.test(c.cta)) throw new Error(`îndemn de bilete la un hackathon: „${c.cta}”`);
+        const saved = (await getAnalysis(need(ctx.id))).context;
+        if (saved?.summary !== c.summary) throw new Error("corectura nu s-a salvat");
+        return `${before.kind_name} → ${c.kind_name} · „${c.cta}” · ${c.source}${c.sources.length ? ` · ${c.sources.length} surse` : ""}${c.error ? ` · ${c.error}` : ""}`;
       },
       // F21: kitul pe 7 zile: un video diferit în fiecare zi, story-uri, textele pe platformă, ZIP-ul pe zile se citește înapoi
       f21week: async () => {

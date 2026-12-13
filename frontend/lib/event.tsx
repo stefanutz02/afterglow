@@ -9,6 +9,7 @@ export type EventForm = {
   date: string;
   city: string;
   tickets: string;
+  about: string;
   language: 0 | 1 | 2; // ro / en / ambele
   tone: 0 | 1 | 2; // energic / elegant / amuzant
   theme: 0 | 1 | 2; // atmosferă / nostalgie / anunț artist
@@ -30,7 +31,7 @@ export type Clip = {
   error?: string;
 };
 
-const EMPTY: EventForm = { name: "", artist: "", date: "", city: "", tickets: "", language: 0, tone: 0, theme: 0, style: DEFAULT_STYLE };
+const EMPTY: EventForm = { name: "", artist: "", date: "", city: "", tickets: "", about: "", language: 0, tone: 0, theme: 0, style: DEFAULT_STYLE };
 
 const EventContext = createContext<{
   form: EventForm;

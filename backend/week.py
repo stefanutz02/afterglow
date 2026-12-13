@@ -55,7 +55,7 @@ VIDEO_WHAT = {
     "stats": "motion graphics „seara în cifre” (cifre reale din analiză, curba de energie)",
     "peak": "reel nou rapid construit pe drop-uri și lumini / artificii, altă piesă",
     "mood": "reel nou lent, cinematic, cu atmosfera serii, piesă chill",
-    "next": "motion graphics de final: anunțul (bilete / ediția următoare / mulțumire)",
+    "next": "motion graphics de final: anunțul (ce urmează: bilete, înscrieri, ediția următoare sau mulțumire, după tipul evenimentului)",
 }
 VARIANTS = {  # presetul preferat, stilul piesei și etichetele favorizate
     "crowd": (["pov", "velocity", "mainstage"], None, CROWD),
@@ -69,15 +69,15 @@ STORY_WHAT = {
     "tag": "story „găsește-te în mulțime” (cerere de tag)",
     "slider": "story cu sticker slider / emoji (cât de tare a fost)",
     "repost": "story care cere video-urile publicului pentru repost",
-    "link": "story cu link sticker spre bilete (sau mulțumire, fără bilete)",
+    "link": "story cu link sticker spre linkul organizatorului (sau mulțumire, fără link)",
 }
 STICKER = {
     "ro": {"poll": "Adaugă sticker-ul „Sondaj” în zona liberă de jos.", "slider": "Adaugă sticker-ul „Slider” cu 🔥 în zona liberă.",
-           "tag": "Adaugă sticker-ul „Mențiune” sau cere tag în text.", "link": "Adaugă sticker-ul „Link” cu linkul de bilete.",
+           "tag": "Adaugă sticker-ul „Mențiune” sau cere tag în text.", "link": "Adaugă sticker-ul „Link” cu linkul evenimentului.",
            "repost": "Adaugă sticker-ul „Întrebare” ca oamenii să trimită clipuri.", "new_post": "Adaugă postarea din feed peste story (săgeata de share).",
            "clip": ""},
     "en": {"poll": "Add the “Poll” sticker in the empty space at the bottom.", "slider": "Add the “Slider” sticker with 🔥 in the empty space.",
-           "tag": "Add a “Mention” sticker or ask for tags.", "link": "Add the “Link” sticker with the ticket link.",
+           "tag": "Add a “Mention” sticker or ask for tags.", "link": "Add the “Link” sticker with the event link.",
            "repost": "Add the “Questions” sticker so people send their clips.", "new_post": "Share the feed post into your story (share arrow).",
            "clip": ""},
 }
@@ -168,7 +168,10 @@ def fallback(project: dict, lang: str, slots: list[dict], top: list[dict], crowd
         "people": ("The vibe at {name}, slowed down. Send it to who you went with.", "The vibe at {name}"),
         "next": ("See you at the next edition. {cta}", "{name}: see you next time"),
     }
-    cta = (("Bilete: link în bio." if ro else "Tickets: link in bio.") if tickets else ("Mulțumim că ați fost." if ro else "Thank you for coming."))
+    ctx = project.get("context") or {}
+    cta = (ctx.get("cta") or (("Detalii: link în bio" if ro else "Details: link in bio") if tickets else ("Mulțumim că ați fost" if ro else "Thank you for coming"))).rstrip(".") + "."
+    head = ctx.get("cta") or (("Mulțumim" if ro else "Thank you") if not tickets else ("Detalii în bio" if ro else "Details in bio"))
+    tag = kit.kind_tag(project)
     posts = []
     for s in slots:
         if s["kind"] == "story":
@@ -178,13 +181,13 @@ def fallback(project: dict, lang: str, slots: list[dict], top: list[dict], crowd
         if s["kind"] == "carousel":
             cap = ("Dă swipe: care cadru e al tău? " if ro else "Swipe: which shot is yours? ") + cap.split(". ", 1)[-1]
         for p in s["platforms"]:
-            posts.append(Post(key=f"{s['key']}-{p}", caption=cap, hashtags=["concert", "live"], title=title.format(name=name)[:90],
+            posts.append(Post(key=f"{s['key']}-{p}", caption=cap, hashtags=[tag], title=title.format(name=name)[:90],
                               alt=(f"Cadre de la {name}" if ro else f"Shots from {name}")))
     stories = {
         "clip": "Tu unde erai aici?" if ro else "Where were you here?", "new_post": "Postare nouă: top cadre" if ro else "New post: top shots",
         "poll": "Mai vii la anul?" if ro else "Coming next year?", "tag": "Găsește-te în mulțime" if ro else "Find yourself in the crowd",
         "slider": "Cât de tare a fost?" if ro else "How good was it?", "repost": "Trimite-ne clipul tău" if ro else "Send us your clip",
-        "link": ("Biletele sunt live" if ro else "Tickets are live") if tickets else ("Mulțumim" if ro else "Thank you"),
+        "link": head,
     }
     hooks = {"crowd": "Voi ați făcut seara" if ro else "You made the night", "peak": "Secunda asta" if ro else "This second",
              "mood": "Atmosfera, fără grabă" if ro else "The vibe, slowed down", "reel": name}
@@ -196,7 +199,7 @@ def fallback(project: dict, lang: str, slots: list[dict], top: list[dict], crowd
         crowd_slides=[Slide(title=slide_title(m, i + 3, lang)) for i, m in enumerate(crowd[1:])],
         stats_title="Seara în cifre" if ro else "The night in numbers",
         next_lines=(["Ne vedem", "la anul"] if ro else ["See you", "next year"]),
-        cta_head=("Biletele sunt live" if ro else "Tickets are live") if tickets else ("Mulțumim" if ro else "Thank you"),
+        cta_head=head,
     )
 
 
@@ -215,8 +218,9 @@ def write_texts(project: dict, lang: str, tone: str, slots: list[dict], top: lis
                 plan_lines.append(f"- {s['key']}-{p} · ziua {s['day']} ({s['weekday']}) {s['time'][p]} · {VIDEO_NAMES[p] if s['kind'] == 'video' else PLATFORMS[p]} · tema {s['theme']}: {what}")
     values = {
         "event": project["name"], "artist": project.get("artist") or "-", "city": project.get("city") or "-", "date": project.get("date") or "-",
-        "tickets": project.get("tickets") or "-", "language": LANGUAGE[lang], "tone": kit.TONES[tone][lang],
-        "keywords": ", ".join(x for x in [project["name"], project.get("artist"), city and f"concert {city}", city and f"{city} events", "aftermovie"] if x),
+        "tickets": editor.link_line(project), "context": editor.context_block(project),
+        "language": LANGUAGE[lang], "tone": kit.TONES[tone][lang],
+        "keywords": ", ".join(x for x in [project["name"], project.get("artist"), city and f"{(project.get('context') or {}).get('kind_name') or 'eveniment'} {city}", "aftermovie"] if x),
         "facts": "; ".join(f"{v} {k}" for v, k in facts["numbers"]),
         "plan": "\n".join(plan_lines),
         "top": "; ".join(f"{i + 1}. {tag_words(m, lang)}" for i, m in enumerate(top[1:])),
@@ -260,7 +264,7 @@ def finish_post(p: Post, platform: str, project: dict, lang: str, base_tags: lis
     """Limitele platformei, hashtag-urile dozate pe rețea (ale evenimentului întâi), linkul unde funcționează."""
     lo, hi = HASHTAGS[platform]
     tags = []
-    for x in [*base_tags[:2], *p.hashtags, *base_tags[2:], "concert", "live", "festival"]:
+    for x in [*base_tags[:2], *p.hashtags, *base_tags[2:], kit.kind_tag(project), "live"]:
         x = norm_tag(x)
         if x and x not in tags and len(x) <= 30:
             tags.append(x)
@@ -271,14 +275,13 @@ def finish_post(p: Post, platform: str, project: dict, lang: str, base_tags: lis
     tickets = project.get("tickets") or ""
     link = ""
     if tickets and link_day:
-        if platform in ("youtube", "facebook"):  # aici linkul din text e clicabil
+        # textul îl decide AI-ul (după tipul evenimentului); codul pune doar linkul, unde e clicabil
+        if platform in ("youtube", "facebook"):
             if tickets not in caption:
-                caption = f"{caption}\n{'Bilete' if lang == 'ro' else 'Tickets'}: {tickets}"
+                label = ((project.get("context") or {}).get("link_label") or "link").capitalize()
+                caption = f"{caption}\n{label}: {tickets}"
         else:
-            link = tickets  # TikTok / Instagram: în bio
-            bio = "link în bio" if lang == "ro" else "link in bio"
-            if bio not in caption.lower():
-                caption = f"{caption} ({'bilete' if lang == 'ro' else 'tickets'}: {bio})"
+            link = tickets  # TikTok / Instagram: de pus în bio (îl arătăm lângă postare)
     out = {"platform": platform, "caption": caption, "hashtags": tags, "alt": editor.clean_text(p.alt, 120)}
     if platform == "youtube":
         out["title"] = kit.clean(p.title, LIMITS["title"]) or project["name"][: LIMITS["title"]]
@@ -607,7 +610,7 @@ def make(project: dict, lang: str, results: dict, base: Path, params: dict, prog
             files.append(rel(p))
         ass = work / f"{s['key']}-end.ass"
         cta = (("Salvează și trimite" if lang == "ro" else "Save and share") if s["asset"] == "top" else ("Te-ai găsit?" if lang == "ro" else "Found yourself?"))
-        end_ass(ass, size, design, cta, project.get("tickets") and ("bilete: link în bio" if lang == "ro" else "tickets: link in bio") or project["name"], audio["timeline"]["energy"], label)
+        end_ass(ass, size, design, cta, project["name"], audio["timeline"]["energy"], label)
         p = out_dir / f"{s['key']}-{n_total:02d}.jpg"
         still(base / prepared[first["clip"]]["video"], cover.frame_time(first) + 1.0, p, ass, size, design, dark=True)
         files.append(rel(p))

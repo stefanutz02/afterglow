@@ -12,6 +12,7 @@ import { calendar as demoCalendar, fmt, posts as demoPosts } from "@/lib/demo";
 import { Stagger, Item } from "@/components/Stagger";
 import { exportWeek, exportZip, kitText, saveBlob } from "@/lib/exportKit";
 import { WeekSetup, WeekView } from "@/components/WeekKit";
+import { EventContextCard } from "@/components/EventContext";
 
 type PostView = { id: string; short: string; name: string; title?: string; text: string; tags: string; video: string; limit: number; count: number };
 type DayView = { key: string; day: string; n: number; img: string; imgs: string[]; title: string; text: string; asset: string; where: string; time: string; tickets: boolean; link?: string };
@@ -134,6 +135,12 @@ export default function KitPage() {
           )}
         </div>
       </PageHead>
+
+      {project && analysis?.context && (
+        <div className="mt-8">
+          <EventContextCard projectId={project.id} context={analysis.context} about={project.about} onChange={(context) => setAnalysis((x) => (x ? { ...x, context } : x))} />
+        </div>
+      )}
 
       {/* F21: kitul real pe 7 zile */}
       {!demo && project && analysis?.reel && <WeekSetup key={analysis.week?.version ?? 0} projectId={project.id} week={analysis.week} tone0={tone} onDone={() => load(project.id)} />}

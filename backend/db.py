@@ -149,7 +149,8 @@ def init() -> None:
             "job_started": "TEXT NOT NULL DEFAULT ''",
             "job_finished": "TEXT NOT NULL DEFAULT ''",
             "theme": "TEXT NOT NULL DEFAULT 'atmosfera'",
-            "edit_style": "TEXT NOT NULL DEFAULT '{}'",  # JSON: descrierea editului, look, font, efectele permise
+            "edit_style": "TEXT NOT NULL DEFAULT '{}'",
+            "about": "TEXT NOT NULL DEFAULT ''",  # ce scrie organizatorul despre eveniment (are prioritate față de ce găsim pe web)  # JSON: descrierea editului, look, font, efectele permise
         }.items():
             if col not in have:
                 conn.execute(f"ALTER TABLE projects ADD COLUMN {col} {decl}")

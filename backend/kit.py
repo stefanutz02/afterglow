@@ -32,7 +32,7 @@ PLAN = [
     {"asset": "carousel", "where": "Instagram", "time": "12:00", "what": "carusel cu cele mai bune 5 cadre"},
     {"asset": "crowd", "where": "TikTok", "time": "19:30", "what": "un moment cu publicul"},
     {"asset": "story", "where": "Instagram Stories", "time": "21:00", "what": "o întrebare pentru cei care au fost (sticker de răspuns)"},
-    {"asset": "tickets", "where": "Instagram", "time": "18:00", "what": "anunțul pentru ediția următoare / bilete"},
+    {"asset": "tickets", "where": "Instagram", "time": "18:00", "what": "anunțul pentru ediția următoare (bilete / înscrieri / urmărește pagina, după eveniment)"},
 ]
 
 
@@ -141,7 +141,7 @@ def fallback(project: dict, lang: str, days: list[dict]) -> KitText:
             "reel": ("Hype reel", "The best seconds of the night."), "recap": ("Recap", "The night, told in under a minute."),
             "peak": ("The drop", "The moment the whole crowd jumped."), "carousel": ("Top 5 shots", "Swipe: which one is yours?"),
             "crowd": ("The crowd", "You made this night."), "story": ("Were you there?", "Send us your best video from the night."),
-            "tickets": ("Next edition", "Tickets are out. Link in bio."), "thanks": ("Thank you", f"Thank you for {name}. See you next time."),
+            "tickets": ("Next edition", ((project.get("context") or {}).get("cta") or "Details: link in bio") + "."), "thanks": ("Thank you", f"Thank you for {name}. See you next time."),
         }
     else:
         reel = Post(text=f"Asta a fost {name}{where}. Cine a fost acolo?", hashtags=[])
@@ -151,9 +151,15 @@ def fallback(project: dict, lang: str, days: list[dict]) -> KitText:
             "reel": ("Hype reel", "Cele mai bune secunde din seară."), "recap": ("Recap", "Seara, povestită în mai puțin de un minut."),
             "peak": ("Drop-ul", "Momentul în care a sărit toată lumea."), "carousel": ("Top 5 cadre", "Dă swipe: care e al tău?"),
             "crowd": ("Publicul", "Voi ați făcut seara asta."), "story": ("Ai fost acolo?", "Trimite-ne cel mai bun video al tău din seara asta."),
-            "tickets": ("Ediția următoare", "Biletele sunt live. Link în bio."), "thanks": ("Mulțumim", f"Mulțumim pentru {name}. Ne vedem data viitoare."),
+            "tickets": ("Ediția următoare", ((project.get("context") or {}).get("cta") or "Detalii: link în bio") + "."), "thanks": ("Mulțumim", f"Mulțumim pentru {name}. Ne vedem data viitoare."),
         }
     return KitText(tiktok=reel, reels=recap, shorts=shorts, days=[DayText(title=texts[d["asset"]][0], text=texts[d["asset"]][1]) for d in days])
+
+
+def kind_tag(project: dict) -> str:
+    """Hashtag-ul generic după tipul evenimentului (nu „concert” la un hackathon)."""
+    kind = (project.get("context") or {}).get("kind") or "concert"
+    return {"conferinta": "conference", "corporate": "event", "nunta": "wedding", "lansare": "launch", "altul": "event"}.get(kind, kind)
 
 
 def write(project: dict, lang: str, moments: list[dict], has_recap: bool, tone: str | None = None) -> dict:
@@ -161,9 +167,9 @@ def write(project: dict, lang: str, moments: list[dict], has_recap: bool, tone: 
     days = schedule(project, lang, moments, has_recap)
     values = {
         "event": project["name"], "artist": project.get("artist") or "-", "city": project.get("city") or "-",
-        "date": project.get("date") or "-", "tickets": project.get("tickets") or "-", "language": LANGUAGE[lang],
+        "date": project.get("date") or "-", "tickets": __import__("editor").link_line(project), "language": LANGUAGE[lang],
         "theme": THEMES.get(project.get("theme") or "atmosfera", THEMES["atmosfera"])[lang], "tone": TONES[tone][lang],
-        "shots": shot_words(moments),
+        "shots": shot_words(moments), "context": __import__("editor").context_block(project),
         "plan": "\n".join(f"{i + 1}. {d['day']} {d['time']}, {d['where']}: {d['what']}" for i, d in enumerate(days)),
     }
     city = (project.get("city") or "").split(",")[0].strip()  # „București, HALO Events” → #bucuresti
@@ -187,7 +193,7 @@ def write(project: dict, lang: str, moments: list[dict], has_recap: bool, tone: 
         error = "fără cheie Gemini"
 
     tickets = project.get("tickets") or ""
-    cta = {"ro": "Bilete", "en": "Tickets"}[lang]
+    cta = ((project.get("context") or {}).get("link_label") or {"ro": "Link", "en": "Link"}[lang]).capitalize()
 
     def post(p: Post, key: str, extra_tags: list[str]) -> dict:
         body = clean(p.text, LIMITS[key])
@@ -199,8 +205,8 @@ def write(project: dict, lang: str, moments: list[dict], has_recap: bool, tone: 
         return out
 
     posts = {
-        "tiktok": {**post(text.tiktok, "tiktok", ["fyp", "concert"]), "video": "reel", "limit": LIMITS["tiktok"]},
-        "reels": {**post(text.reels, "reels", ["recap", "concert"]), "video": "recap" if has_recap else "reel", "limit": LIMITS["reels"]},
+        "tiktok": {**post(text.tiktok, "tiktok", ["fyp", kind_tag(project)]), "video": "reel", "limit": LIMITS["tiktok"]},
+        "reels": {**post(text.reels, "reels", ["recap", kind_tag(project)]), "video": "recap" if has_recap else "reel", "limit": LIMITS["reels"]},
         "shorts": {**post(text.shorts, "shorts", ["shorts"]), "video": "reel", "limit": LIMITS["shorts_title"]},
     }
     for d, t in zip(days, text.days):

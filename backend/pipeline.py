@@ -302,6 +302,8 @@ def analyze_frames(project_id: str, results: dict) -> None:
     base = project_dir(project_id)
     started = time.time()
     limit = budget.get(project_id, VISION_BUDGET)
+    ctx = results.get("context") or {}
+    kind = f"{ctx.get('kind_name', '')}: {ctx.get('summary', '')}" if ctx else ""
     picked = vision.pick_frames(results["preprocess"]["clips"], results["audio"]["clips"], limit)
     # la multe clipuri, pick_frames dă minim 2 cadre pe clip: doar cele mai energice `limit` merg la Gemini, restul scor local
     to_gemini = {f["frame"] for f in sorted(picked, key=lambda f: -f["energy"])[:limit]}
@@ -324,7 +326,7 @@ def analyze_frames(project_id: str, results: dict) -> None:
         scores, source = None, "local"
         if use_gemini and all(f["frame"] in to_gemini for f in batch):
             try:
-                scores, source = vision.gemini_batch([base / f["frame"] for f in batch]), "gemini"
+                scores, source = vision.gemini_batch([base / f["frame"] for f in batch], kind), "gemini"
                 requests += 1
             except vision.VisionError as e:
                 # cota sau rețeaua: restul cadrelor primesc scor local, procesarea nu se oprește
@@ -375,12 +377,43 @@ def check_length(info: dict, planned: float, what: str) -> None:
         raise RuntimeError(f"{what}: video {info['video_duration']} s, planificat {planned} s")
 
 
+def project_info(project_id: str, results: dict) -> dict:
+    """Datele proiectului pentru prompturi, cu rezumatul evenimentului (`context`). Dacă lipsește (proiect procesat
+    înainte de v0.23) sau organizatorul a schimbat numele / descrierea / linkul, îl caută acum (câteva secunde)."""
+    with db.connect() as conn:
+        project = dict(conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone())
+    key = [project["name"], project.get("about") or "", project.get("tickets") or ""]
+    ctx = results.get("context") or {}
+    if ctx.get("for") != key:
+        ctx = research_context(project, results, key)
+    project["context"] = ctx
+    return project
+
+
+def research_context(project: dict, results: dict, key: list[str]) -> dict:
+    import context
+
+    started = time.time()
+    lang = "en" if project["language"] == "en" else "ro"
+    ctx = {**context.research(project, lang), "for": key, "seconds": round(time.time() - started, 2)}
+    results["context"] = ctx
+    return ctx
+
+
+def research(project_id: str, results: dict) -> None:
+    """Pasul 1: ce fel de eveniment e (Gemini + Google Search). Intră în toate textele; nu oprește procesarea dacă pică."""
+    progress = Progress(project_id, "context")
+    progress.set(0.1, "web" if vision.has_key() else "local", force=True)
+    results.pop("context", None)  # la reprocesare căutăm din nou
+    ctx = project_info(project_id, results)["context"]
+    progress.set(1, ctx["source"], force=True)
+
+
 def make_edit(project_id: str, results: dict) -> None:
     """Editorul: presetul decide stilul, Gemini conținutul (ordinea, textele); fără Gemini, o ordine euristică."""
     progress = Progress(project_id, "edit")
     started = time.time()
-    with db.connect() as conn:
-        project = dict(conn.execute("SELECT name, artist, date, city, tickets, language, theme, edit_style FROM projects WHERE id = ?", (project_id,)).fetchone())
+    project = project_info(project_id, results)
     style = json.loads(project.get("edit_style") or "{}")
     lang = "en" if project["language"] == "en" else "ro"
     progress.set(0.1, "gemini" if vision.has_key() else "algoritm", force=True)
@@ -398,8 +431,7 @@ def render_reel(project_id: str, results: dict) -> None:
     started = time.time()
     base = project_dir(project_id)
     (base / "out").mkdir(parents=True, exist_ok=True)
-    with db.connect() as conn:
-        project = dict(conn.execute("SELECT name, tickets, language FROM projects WHERE id = ?", (project_id,)).fetchone())
+    project = project_info(project_id, results)
 
     p = results["edit"]
     card_line = (p.get("card") or {}).get("line") or CARD_LINE["en" if project["language"] == "en" else "ro"]
@@ -450,8 +482,7 @@ def make_cover(project_id: str, results: dict, moment_id: str | None = None, tit
     """F13: coperta (9:16 și 4:5) în fontul și look-ul editului. La refacerea reel-ului păstrează alegerea organizatorului.
     Nu oprește procesarea: fără copertă, reel-ul rămâne bun."""
     base = project_dir(project_id)
-    with db.connect() as conn:
-        project = dict(conn.execute("SELECT name, artist, date, city, language FROM projects WHERE id = ?", (project_id,)).fetchone())
+    project = project_info(project_id, results)
     old = results.get("cover") or {}
     if moment_id is None and title is None and not old.get("auto", True):
         moment_id, title = old.get("moment"), old.get("title")
@@ -479,8 +510,7 @@ def render_recap(project_id: str, results: dict) -> None:
     started = time.time()
     base = project_dir(project_id)
     work = base / "work"
-    with db.connect() as conn:
-        project = dict(conn.execute("SELECT name, language, theme FROM projects WHERE id = ?", (project_id,)).fetchone())
+    project = project_info(project_id, results)
     lang = "en" if project["language"] == "en" else "ro"
     rp = {k: v for k, v in results["reel"].items() if k in ("anchor", "audio_start", "duration", "tempo", "beats", "cuts", "card", "grade", "font", "spec", "intro", "music", "sub_y")}
     prepared = results["preprocess"]["clips"]
@@ -587,8 +617,7 @@ def quick_preview(project_id: str, style: dict) -> dict:
     if "moments" not in results:
         raise StepError("Proiectul nu e analizat încă.")
     base = project_dir(project_id)
-    with db.connect() as conn:
-        project = dict(conn.execute("SELECT name, artist, date, city, tickets, language, theme FROM projects WHERE id = ?", (project_id,)).fetchone())
+    project = project_info(project_id, results)
     lang = "en" if project["language"] == "en" else "ro"
     last = results.get("edit") or {}
     content = None
@@ -645,8 +674,7 @@ def write_texts(project_id: str, results: dict, tone: str | None = None) -> None
     """F9: textele pentru rețele și calendarul pe 7 zile (structura din cod, textele de la Gemini)."""
     progress = Progress(project_id, "texts")
     started = time.time()
-    with db.connect() as conn:
-        project = dict(conn.execute("SELECT name, artist, date, city, tickets, language, tone, theme FROM projects WHERE id = ?", (project_id,)).fetchone())
+    project = project_info(project_id, results)
     lang = "en" if project["language"] == "en" else "ro"
     progress.set(0.1, "gemini" if vision.has_key() else "local", force=True)
     out = kit.write(project, lang, results["moments"]["items"], "recap" in results, tone or _tone.pop(project_id, None))
@@ -669,8 +697,7 @@ def make_week(project_id: str, results: dict) -> None:
 
     progress = Progress(project_id, "week")
     started = time.time()
-    with db.connect() as conn:
-        project = dict(conn.execute("SELECT name, artist, date, city, tickets, language, tone, theme FROM projects WHERE id = ?", (project_id,)).fetchone())
+    project = project_info(project_id, results)
     lang = "en" if project["language"] == "en" else "ro"
     params = results.get("week_request") or {}
     try:
@@ -684,14 +711,14 @@ def make_week(project_id: str, results: dict) -> None:
 
 _tone: dict[str, str] = {}  # „Rescrie cu alt ton” (F14): tonul cerut, doar pentru rularea următoare
 
-STEPS = [("preprocess", preprocess), ("audio", analyze_audio), ("vision", analyze_frames), ("moments", pick_moments), ("edit", make_edit), ("reel", render_reel), ("recap", render_recap), ("texts", write_texts), ("week", make_week)]
+STEPS = [("context", research), ("preprocess", preprocess), ("audio", analyze_audio), ("vision", analyze_frames), ("moments", pick_moments), ("edit", make_edit), ("reel", render_reel), ("recap", render_recap), ("texts", write_texts), ("week", make_week)]
 ON_DEMAND = {"week"}  # pași care rulează doar când îi cere organizatorul
 REEDIT = {"edit", "reel", "recap"}  # „Editează din nou”: fără să reanalizăm clipurile (textele rămân)
 TEXTS = {"texts"}
 
 
 # cât durează un pas, fără istoric: (secunde fixe, secunde pe secundă de material)
-DEFAULT_COST = {"preprocess": (4, 0.3), "audio": (2, 0.05), "vision": (8, 0.02), "moments": (1, 0), "edit": (12, 0),
+DEFAULT_COST = {"context": (6, 0), "preprocess": (4, 0.3), "audio": (2, 0.05), "vision": (8, 0.02), "moments": (1, 0), "edit": (12, 0),
                 "reel": (14, 0), "recap": (30, 0), "texts": (6, 0), "week": (120, 0)}
 SCALES = {"preprocess", "audio", "vision"}  # pașii care cresc cu cantitatea de material
 _cost_cache: dict = {"at": 0.0, "data": None}

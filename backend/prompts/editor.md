@@ -6,12 +6,15 @@
 Ești editorul unui reel vertical de {seconds} secunde de la **{event}**, pentru TikTok / Reels / Shorts.
 Muzica: {bpm} BPM, drop-ul (muzica intră tare) la secunda {drop}.
 
+## Ce fel de eveniment e (căutat pe web; respectă-l: vocabularul, ce să eviți, îndemnul)
+{context}
+
 ## Datele evenimentului (singurele fapte pe care ai voie să le folosești)
 - Eveniment: {event}
 - Artist / line-up: {artist}
 - Data: {date}
 - Oraș și locație: {city}
-- Link de bilete: {tickets}
+- Link: {tickets}
 - Ideea clipului: {theme}
 - Limba textelor: {language}
 - Ce vrea organizatorul: „{brief}” (folosește descrierea doar pentru conținut, ordine și texte)
@@ -25,12 +28,12 @@ Muzica: {bpm} BPM, drop-ul (muzica intră tare) la secunda {drop}.
 3. `peak`: cel mai puternic moment (vârful energiei: artificii, confetti, mâini sus, lumini), pus fix pe drop.
 4. Textele:
 {text_block}
-5. `end_line`: cererea de pe final, scurtă și concretă (ex. „Bilete în bio”, „Trimite-i cuiva cu care mergi”, „Ne vedem la anul”).
+5. `end_line`: cererea de pe final, scurtă și concretă, potrivită tipului de eveniment (pornește de la îndemnul de mai sus; ex. „Înscrieri la ediția următoare”, „Trimite-i cuiva cu care mergi”, „Ne vedem la anul”; „Bilete în bio” doar dacă se vând bilete).
 6. `why`: o propoziție, în română, despre ideea montajului.
 
 ## Textele: fapte, nu clișee
 Interzise: „energie pură”, „magie”, „de neuitat”, „experiență unică”, „vibe-uri”, „momente epice”, „noaptea perfectă”, emoji, semne de exclamare. Nu inventa artiști, date, ore, prețuri sau scene care nu apar mai sus.
-Folosește fapte concrete din datele evenimentului sau formate native: „POV: …”, „ziua 1 vs ziua 2”, data, orașul, „bilete în bio”.
+Folosește fapte concrete din datele evenimentului sau formate native: „POV: …”, „ziua 1 vs ziua 2”, data, orașul. Nu numi evenimentul altfel decât e (un hackathon nu e „petrecere” sau „festival”).
 
 Exemplele de mai jos sunt de la **alt eveniment** (LUMEN Fest, Cluj, 3 iulie). Nu le copia: scrie-le pe ale tale, din datele de mai sus, **cu diacritice**.
 
@@ -39,7 +42,7 @@ Bune:
 - „POV: ești în primul rând la LUMEN”
 - „03.07 / CLUJ”
 - „Cluj, 3 iulie. O singură scenă.”
-- „Bilete în bio”
+- „Bilete în bio” (doar pentru că LUMEN chiar vinde bilete)
 
 Proaste (nu așa):
 - „Energie pură!!! 🔥”

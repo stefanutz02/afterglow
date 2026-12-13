@@ -227,6 +227,20 @@ def describe(moments: list[dict], prepared: dict) -> str:
     return "\n".join(out)
 
 
+def link_line(project: dict) -> str:
+    """Linkul organizatorului, fără să presupunem că duce la bilete (la un hackathon duce la înscrieri / site)."""
+    if not project.get("tickets"):
+        return "nu"
+    label = (project.get("context") or {}).get("link_label") or "site"
+    return f"da, duce la: {label} (pe TikTok / Instagram se spune «link în bio»; folosește-l doar dacă are sens)"
+
+
+def context_block(project: dict) -> str:
+    import context
+
+    return context.block(project.get("context"))
+
+
 def facts(project: dict, lang: str) -> dict:
     date = project.get("date") or ""
     m = re.match(r"(\d{4})-(\d{2})-(\d{2})", date)
@@ -237,7 +251,8 @@ def facts(project: dict, lang: str) -> dict:
         "date_short": f"{m.group(3)}.{m.group(2)}" if m else "",
         "city": project.get("city") or "—",
         "city_short": re.split(r"[·,|/-]", project.get("city") or "")[0].strip(),
-        "tickets": "da (scrie «bilete în bio»)" if project.get("tickets") else "nu",
+        "tickets": link_line(project),
+        "context": context_block(project),
         "language": "engleză" if lang == "en" else "română",
     }
 

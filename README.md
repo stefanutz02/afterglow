@@ -6,7 +6,7 @@ Afterglow transformă clipurile filmate cu telefonul la un concert sau festival 
 
 **Aplicația live:** https://afterglow.erainnovations.ro  ·  **API:** https://api-afterglow.erainnovations.ro/api/health  ·  **Diagnostic live:** https://afterglow.erainnovations.ro/diagnostic/
 
-Făcut de [Era Innovations](https://erainnovations.ro) la **Hackstage.ai 2026** (12–13 decembrie, HALO Events, București).  ·  Versiunea curentă: **0.22.0**
+Făcut de [Era Innovations](https://erainnovations.ro) la **Hackstage.ai 2026** (12–13 decembrie, HALO Events, București).  ·  Versiunea curentă: **0.23.0**
 
 ![Prima pagină](screenshots/readme/00-landing.jpg)
 
@@ -111,6 +111,13 @@ Textele pentru fiecare rețea, cu limitele lor de caractere și buton de copiere
 
 ![Kit](screenshots/readme/04-kit.jpg)
 
+### 04a · Ce fel de eveniment e (F22)
+La începutul procesării, Afterglow **caută evenimentul pe web** (Gemini cu Google Search) și își face un rezumat: tipul (festival, concert, hackathon, conferință, sport…), publicul, cuvintele pe care le folosesc chiar organizatorii, ce cuvinte să evite și ce îndemn are sens la final. Rezumatul intră în tot ce scrie AI-ul: montajul, vocea, textele, kitul pe 7 zile și chatul din Studio. Așa, un hackathon nu mai e numit „petrecere”, iar finalul nu mai cere „bilete în bio” dacă nu se vând bilete: **AI-ul alege îndemnul** (înscrieri, ediția următoare, urmărește pagina, mulțumire), iar codul pune doar linkul, acolo unde se poate apăsa.
+
+Organizatorul poate scrie o propoziție „Despre eveniment” la creare (are prioritate față de ce se găsește pe web) și vede pe ecranul de rezultat și pe kit **ce a înțeles AI-ul**, cu sursele. Dacă e greșit, îl corectează și textele făcute de atunci folosesc corectura.
+
+![Ce am înțeles despre eveniment](screenshots/readme/13-context.jpg)
+
 ### 04b · Kitul real pe 7 zile (F21)
 Organizatorul alege **ziua de start** și **platformele** (TikTok, Instagram, YouTube Shorts, Facebook), tonul și, opțional, designul (culoarea de accent, fontul, culorile). Afterglow face tot ce se postează în fiecare zi, fără să se repete:
 
@@ -209,6 +216,7 @@ Detalii care contează:
 | F16 | Export ZIP: video, coperți, texte, calendar `.ics`, carusel, momente | ✅ |
 | F17 | Multi-cameră: clipurile filmate în același timp, sincronizate după sunet, cel mai bun unghi | ✅ |
 | F20 | Studio: editorul de după randare (timeline pe beat, cadre, viteză, texte și subtitrări mutate pe video, muzică) + chat cu AI cu previzualizare de 5 s | ✅ |
+| F22 | Evenimentul căutat pe web (tip, public, vocabular, ce evităm, îndemnul de final), folosit în toate textele; „Despre eveniment” și corectura organizatorului | ✅ |
 | F21 | Kitul real pe 7 zile: platforme și zi de start la alegere, 7 video-uri diferite (3 variante noi + 2 motion graphics), 2 caruseluri, 7 story-uri, texte pe platformă optimizate pentru reach, ZIP pe zile + calendar | ✅ |
 | F19 | Evenimente cu public: bilete (CSV / API), participanții urcă pe categorii, reel-uri cu variante + aftermovie 16:9, bibliotecă, muzică fără copyright | ✅ |
 | — | Durată la alegere pentru reel/recap, eticheta AI opțională | ✅ |

@@ -272,12 +272,15 @@ def describe(p: dict, moments: list[dict], tracks: list[dict], lang: str) -> str
     return "\n".join(lines)
 
 
-def ask(message: str, history: list[dict], p: dict, moments: list[dict], lang: str) -> ChatOut:
+def ask(message: str, history: list[dict], p: dict, moments: list[dict], lang: str, ctx: dict | None = None) -> ChatOut:
     if not vision.has_key():
         raise StudioError("AI-ul nu e disponibil acum (lipsește cheia Gemini). Folosește editorul manual.")
     tracks = music.library()
     talk = "\n".join(f"{'Organizator' if h.get('role') == 'user' else 'Tu'}: {str(h.get('text', ''))[:400]}" for h in history[-8:])
-    prompt = (PROMPT.read_text() + "\n\n" + describe(p, moments, tracks, lang) + "\n\nCONVERSAȚIA DE PÂNĂ ACUM:\n" + (talk or "-")
+    import context
+
+    about = f"\n\nEVENIMENTUL (căutat pe web; textele noi trebuie să i se potrivească):\n{context.block(ctx)}" if ctx else ""
+    prompt = (PROMPT.read_text() + about + "\n\n" + describe(p, moments, tracks, lang) + "\n\nCONVERSAȚIA DE PÂNĂ ACUM:\n" + (talk or "-")
               + f"\n\nCEREREA NOUĂ: {message.strip()[:600]}")
     try:
         return vision.generate_json([prompt], ChatOut, temperature=0.3)

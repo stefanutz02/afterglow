@@ -88,7 +88,7 @@ export default function EventPage() {
   }
 
   function loadDemo() {
-    setForm({ ...form, name: form.name || "HACKSTAGE 2026 · Ziua 1", artist: form.artist || "Global Records", date: form.date || "12.12.2026", city: form.city || "București · HALO Events", tickets: form.tickets || "hackstage.ai/2027" });
+    setForm({ ...form, name: form.name || "HACKSTAGE 2026 · Ziua 1", artist: form.artist || "Global Records", date: form.date || "12.12.2026", city: form.city || "București · HALO Events", tickets: form.tickets || "hackstage.ai/2027", about: form.about || "Hackathon de 24 de ore despre AI în industria evenimentelor live" });
     setClips(() => demoClips.map((c) => ({ id: c.name, name: c.name, duration: c.duration, thumb: c.img })));
     setErrors([]);
   }
@@ -134,6 +134,7 @@ export default function EventPage() {
           date: form.date,
           city: form.city,
           tickets: form.tickets,
+          about: form.about,
           language: LANGUAGES[form.language],
           tone: TONES[form.tone],
           theme: THEMES[form.theme],
@@ -229,6 +230,10 @@ export default function EventPage() {
                 maxLength={120}
               />
               {nameMissing && <span className="text-sm text-coral">{t.event.nameRequired}</span>}
+            </Field>
+            <Field label={t.event.aboutLabel}>
+              <textarea className="field min-h-[64px] resize-y" rows={2} value={form.about} onChange={(e) => set("about", e.target.value)} placeholder={t.event.aboutPh} maxLength={600} />
+              <span className="text-[0.78rem] text-muted">{t.event.aboutHint}</span>
             </Field>
             <Field label={t.event.language} as="div">
               <Segmented id="language" options={t.event.languages} value={form.language} onChange={(i) => set("language", i as EventForm["language"])} />

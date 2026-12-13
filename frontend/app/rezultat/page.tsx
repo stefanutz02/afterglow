@@ -12,6 +12,7 @@ import { exportZip, saveBlob } from "@/lib/exportKit";
 import { EditStyleForm } from "@/components/EditStyle";
 import { BPM, byScore, CANDIDATES, CUTS, DURATION, energy, fmt, moments, recapLines } from "@/lib/demo";
 import { EnergyCurve } from "@/components/EnergyCurve";
+import { EventContextCard } from "@/components/EventContext";
 import { Segmented } from "@/components/Segmented";
 import { Stagger, Item } from "@/components/Stagger";
 
@@ -106,6 +107,12 @@ export default function ResultPage() {
           </Link>
         </div>
       </PageHead>
+
+      {project && a?.context && (
+        <div className="mt-8">
+          <EventContextCard projectId={project.id} context={a.context} about={project.about} onChange={(context) => setAnalysis((x) => (x ? { ...x, context } : x))} />
+        </div>
+      )}
 
       <Stagger className="mt-10 grid gap-6 lg:grid-cols-[minmax(0,0.36fr)_minmax(0,1fr)]">
         <Item>
